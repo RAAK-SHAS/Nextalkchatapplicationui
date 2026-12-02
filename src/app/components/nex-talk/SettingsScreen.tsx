@@ -1,156 +1,139 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { 
-  Bell, Lock, Cloud, Shield, Globe, Moon, ChevronRight, Check
-} from 'lucide-react';
+import { Bell, Shield, Moon, Volume2, Globe, LogOut, ChevronRight, Monitor, Laptop } from 'lucide-react';
+import { Switch } from '../ui/switch';
+import { Button } from './ui/Button';
 
-interface SettingsScreenProps {
-  // Props if needed
+interface SettingSectionProps {
+  title: string;
+  children: React.ReactNode;
 }
 
-export const SettingsScreen: React.FC<SettingsScreenProps> = () => {
+const SettingSection: React.FC<SettingSectionProps> = ({ title, children }) => (
+  <div className="mb-8">
+    <h3 className="mb-4 text-xs font-bold uppercase tracking-wider text-[#7F8C8D]">{title}</h3>
+    <div className="space-y-1 rounded-xl bg-[#1E1E1E] overflow-hidden border border-[#2A2A2A]">
+      {children}
+    </div>
+  </div>
+);
+
+interface SettingItemProps {
+  icon: React.ReactNode;
+  title: string;
+  description?: string;
+  action?: React.ReactNode;
+  isDestructive?: boolean;
+}
+
+const SettingItem: React.FC<SettingItemProps> = ({ icon, title, description, action, isDestructive }) => (
+  <div className="flex items-center justify-between p-4 hover:bg-[#252525] transition-colors border-b border-[#2A2A2A] last:border-0">
+    <div className="flex items-center gap-4">
+      <div className={`rounded-full p-2 ${isDestructive ? 'bg-red-500/10 text-red-500' : 'bg-[#2A2A2A] text-[#B0B0B0]'}`}>
+        {icon}
+      </div>
+      <div>
+        <h4 className={`text-sm font-medium ${isDestructive ? 'text-red-500' : 'text-white'}`}>{title}</h4>
+        {description && <p className="text-xs text-[#7F8C8D]">{description}</p>}
+      </div>
+    </div>
+    {action || <ChevronRight size={16} className="text-[#7F8C8D]" />}
+  </div>
+);
+
+interface SettingsScreenProps {
+    onLogout?: () => void;
+}
+
+export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onLogout }) => {
+    const [notifications, setNotifications] = useState(true);
+    const [sound, setSound] = useState(true);
+    const [theme, setTheme] = useState('dark');
+
   return (
-    <motion.div 
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="flex flex-1 flex-col bg-[#121212] overflow-y-auto"
-    >
-      <div className="border-b border-[#2A2A2A] bg-[#1E1E1E] px-8 py-6">
-        <h1 className="text-2xl font-semibold text-white">Settings</h1>
-        <p className="mt-1 text-sm text-[#B0B0B0]">Manage your preferences and security</p>
+    <div className="flex h-full flex-1 flex-col bg-[#181818]">
+      {/* Header */}
+      <div className="flex h-[72px] items-center border-b border-[#2A2A2A] bg-[#1E1E1E] px-8">
+        <h1 className="text-xl font-bold text-white">Settings</h1>
       </div>
 
-      <div className="mx-auto w-full max-w-3xl space-y-8 p-8">
-        
-        {/* Notifications */}
-        <section>
-          <h2 className="mb-4 text-xs font-bold uppercase tracking-wider text-[#7F8C8D]">Notifications</h2>
-          <div className="overflow-hidden rounded-xl border border-[#2A2A2A] bg-[#1E1E1E]">
-            <div className="flex items-center justify-between p-4">
-              <div className="flex items-center gap-3">
-                <div className="rounded-lg bg-[#2A2A2A] p-2 text-white">
-                  <Bell size={20} />
-                </div>
-                <div>
-                  <h3 className="text-sm font-medium text-white">Push Notifications</h3>
-                  <p className="text-xs text-[#B0B0B0]">Receive messages when you're not active</p>
-                </div>
-              </div>
-              <label className="relative inline-flex cursor-pointer items-center">
-                <input type="checkbox" className="peer sr-only" defaultChecked />
-                <div className="peer h-6 w-11 rounded-full bg-[#2A2A2A] after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:bg-white after:transition-all after:content-[''] peer-checked:bg-[#4B6CB7] peer-checked:after:translate-x-full peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-[#4B6CB7] dark:border-gray-600"></div>
-              </label>
-            </div>
+      {/* Content */}
+      <div className="flex-1 overflow-y-auto p-8 scrollbar-thin scrollbar-thumb-[#2A2A2A]">
+        <div className="mx-auto max-w-2xl">
+          
+          <SettingSection title="Appearance">
+            <SettingItem 
+              icon={<Moon size={18} />} 
+              title="Theme" 
+              description="Customize your interface theme"
+              action={
+                  <div className="flex items-center gap-2 bg-[#121212] p-1 rounded-lg border border-[#2A2A2A]">
+                      <button 
+                        onClick={() => setTheme('dark')}
+                        className={`p-1.5 rounded ${theme === 'dark' ? 'bg-[#2A2A2A] text-white' : 'text-[#7F8C8D]'}`}
+                      >
+                          <Moon size={14} />
+                      </button>
+                      <button 
+                         onClick={() => setTheme('light')}
+                         className={`p-1.5 rounded ${theme === 'light' ? 'bg-[#2A2A2A] text-white' : 'text-[#7F8C8D]'}`}
+                      >
+                          <Monitor size={14} />
+                      </button>
+                  </div>
+              }
+            />
+            <SettingItem 
+              icon={<Globe size={18} />} 
+              title="Language" 
+              description="English (United States)"
+            />
+          </SettingSection>
+
+          <SettingSection title="Notifications">
+            <SettingItem 
+              icon={<Bell size={18} />} 
+              title="Push Notifications" 
+              description="Receive notifications for messages"
+              action={<Switch checked={notifications} onCheckedChange={setNotifications} />}
+            />
+            <SettingItem 
+              icon={<Volume2 size={18} />} 
+              title="Sound Effects" 
+              description="Play sound for incoming messages"
+              action={<Switch checked={sound} onCheckedChange={setSound} />}
+            />
+          </SettingSection>
+
+          <SettingSection title="Privacy & Security">
+            <SettingItem 
+              icon={<Shield size={18} />} 
+              title="Two-Factor Authentication" 
+              description="Add an extra layer of security"
+            />
+            <SettingItem 
+              icon={<Laptop size={18} />} 
+              title="Active Sessions" 
+              description="Manage your logged-in devices"
+            />
+          </SettingSection>
+
+          <div className="mt-8">
+            <Button 
+                variant="outline" 
+                className="w-full justify-center border-red-500/20 text-red-500 hover:bg-red-500/10 hover:text-red-400 h-12"
+                onClick={onLogout}
+            >
+              <LogOut size={18} className="mr-2" />
+              Log Out
+            </Button>
+            <p className="mt-4 text-center text-xs text-[#555]">
+                NexTalk v1.2.0 • Build 2024.05.15
+            </p>
           </div>
-        </section>
 
-        {/* Security */}
-        <section>
-          <h2 className="mb-4 text-xs font-bold uppercase tracking-wider text-[#7F8C8D]">Security</h2>
-          <div className="overflow-hidden rounded-xl border border-[#2A2A2A] bg-[#1E1E1E] divide-y divide-[#2A2A2A]">
-            <div className="flex items-center justify-between p-4">
-              <div className="flex items-center gap-3">
-                <div className="rounded-lg bg-[#2A2A2A] p-2 text-[#2ECC71]">
-                  <Lock size={20} />
-                </div>
-                <div>
-                  <h3 className="text-sm font-medium text-white">End-to-end Encryption</h3>
-                  <p className="text-xs text-[#B0B0B0]">Your messages are secured and private</p>
-                </div>
-              </div>
-              <span className="text-xs text-[#2ECC71] font-medium px-2 py-1 bg-[#2ECC71]/10 rounded">Active</span>
-            </div>
-
-            <div className="flex items-center justify-between p-4">
-              <div className="flex items-center gap-3">
-                <div className="rounded-lg bg-[#2A2A2A] p-2 text-white">
-                  <Cloud size={20} />
-                </div>
-                <div>
-                  <h3 className="text-sm font-medium text-white">Cloud Backup</h3>
-                  <p className="text-xs text-[#B0B0B0]">Messages auto-saved to cloud</p>
-                </div>
-              </div>
-              <ChevronRight size={16} className="text-[#7F8C8D]" />
-            </div>
-
-             <div className="flex items-center justify-between p-4">
-              <div className="flex items-center gap-3">
-                <div className="rounded-lg bg-[#2A2A2A] p-2 text-white">
-                  <Shield size={20} />
-                </div>
-                <div>
-                  <h3 className="text-sm font-medium text-white">Blocked Users</h3>
-                  <p className="text-xs text-[#B0B0B0]">Manage who can contact you</p>
-                </div>
-              </div>
-              <ChevronRight size={16} className="text-[#7F8C8D]" />
-            </div>
-          </div>
-        </section>
-
-        {/* Preferences */}
-        <section>
-          <h2 className="mb-4 text-xs font-bold uppercase tracking-wider text-[#7F8C8D]">Preferences</h2>
-          <div className="overflow-hidden rounded-xl border border-[#2A2A2A] bg-[#1E1E1E] divide-y divide-[#2A2A2A]">
-            <div className="flex items-center justify-between p-4">
-              <div className="flex items-center gap-3">
-                <div className="rounded-lg bg-[#2A2A2A] p-2 text-white">
-                  <Globe size={20} />
-                </div>
-                <div>
-                  <h3 className="text-sm font-medium text-white">Language</h3>
-                  <p className="text-xs text-[#B0B0B0]">English (US)</p>
-                </div>
-              </div>
-              <ChevronRight size={16} className="text-[#7F8C8D]" />
-            </div>
-
-            <div className="p-4">
-              <div className="flex items-center gap-3 mb-3">
-                <div className="rounded-lg bg-[#2A2A2A] p-2 text-white">
-                  <Moon size={20} />
-                </div>
-                <div>
-                  <h3 className="text-sm font-medium text-white">Theme</h3>
-                </div>
-              </div>
-              
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pl-12">
-                <div className="relative cursor-pointer rounded-lg border border-[#4B6CB7] bg-[#121212] p-3 shadow-md">
-                   <div className="flex items-center justify-between mb-2">
-                     <span className="text-sm font-medium text-white">Dark</span>
-                     <div className="h-4 w-4 rounded-full bg-[#4B6CB7] flex items-center justify-center">
-                       <Check size={10} className="text-white" />
-                     </div>
-                   </div>
-                   <div className="h-2 w-full rounded bg-[#1E1E1E] mb-1"></div>
-                   <div className="h-2 w-2/3 rounded bg-[#2A2A2A]"></div>
-                </div>
-
-                <div className="cursor-pointer rounded-lg border border-[#2A2A2A] bg-[#0F172A] p-3 opacity-60 hover:opacity-100 transition-opacity">
-                   <div className="flex items-center justify-between mb-2">
-                     <span className="text-sm font-medium text-white">Deep Blue</span>
-                     <div className="h-4 w-4 rounded-full border border-[#7F8C8D]"></div>
-                   </div>
-                   <div className="h-2 w-full rounded bg-[#1E293B] mb-1"></div>
-                   <div className="h-2 w-2/3 rounded bg-[#334155]"></div>
-                </div>
-
-                <div className="cursor-pointer rounded-lg border border-[#2A2A2A] bg-[#18181B] p-3 opacity-60 hover:opacity-100 transition-opacity">
-                   <div className="flex items-center justify-between mb-2">
-                     <span className="text-sm font-medium text-white">Midnight</span>
-                     <div className="h-4 w-4 rounded-full border border-[#7F8C8D]"></div>
-                   </div>
-                   <div className="h-2 w-full rounded bg-[#27272A] mb-1"></div>
-                   <div className="h-2 w-2/3 rounded bg-[#3F3F46]"></div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
+        </div>
       </div>
-    </motion.div>
+    </div>
   );
 };

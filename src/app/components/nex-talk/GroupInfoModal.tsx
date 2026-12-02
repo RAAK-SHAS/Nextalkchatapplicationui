@@ -50,7 +50,7 @@ export const GroupInfoModal: React.FC<GroupInfoModalProps> = ({ isOpen, onClose,
 
             {/* Cover / Info */}
             <div className="flex flex-col items-center pt-12 pb-6 px-6 bg-[#252525]">
-               <Avatar src={chat.avatar} size="xl" className="h-20 w-20 text-3xl mb-4 ring-4 ring-[#1E1E1E]" />
+               <Avatar src={chat.avatar} name={chat.name} size="xl" className="h-20 w-20 text-3xl mb-4 ring-4 ring-[#1E1E1E]" />
                <h2 className="text-xl font-bold text-white">{chat.name}</h2>
                <span className="text-sm text-[#B0B0B0] mt-1">{chat.members || 5} members</span>
                <p className="text-center text-sm text-[#7F8C8D] mt-3 max-w-xs">
@@ -73,7 +73,7 @@ export const GroupInfoModal: React.FC<GroupInfoModalProps> = ({ isOpen, onClose,
                 {MEMBERS.map((member, i) => (
                   <div key={i} className="flex items-center justify-between p-2 rounded-lg hover:bg-[#252525] transition-colors group">
                     <div className="flex items-center gap-3">
-                      <Avatar src={member.avatar} size="md" />
+                      <Avatar src={member.avatar} name={member.name} size="md" />
                       <div className="flex flex-col">
                         <span className="text-sm font-medium text-[#E0E0E0]">{member.name}</span>
                         <span className="text-xs text-[#7F8C8D]">{member.role}</span>

@@ -1,279 +1,629 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { Avatar } from './ui/Avatar';
-import { Button } from './ui/Button';
-import { Input } from './ui/Input';
-import { GroupInfoModal } from './GroupInfoModal';
-import { 
-  Smile, Paperclip, Send, Search, Info, Lock, 
-  MoreVertical, Phone, Video, Check, CheckCheck 
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  Check,
+  ChevronDown,
+  Clock3,
+  LogOut,
+  RefreshCw,
+  Send,
+  Users,
+  WifiOff,
+  X,
 } from 'lucide-react';
+import { toast } from 'sonner';
+import { Avatar } from './ui/Avatar';
+import {
+  chatStore,
+  cutoffIso,
+  supabase,
+  type DatabaseMessage,
+  type NexTalkUser,
+} from '../../utils/supabase';
 
-import { api } from '../../utils/api';
+interface UiMessage extends DatabaseMessage {
+  delivery?: 'sending' | 'sent' | 'failed';
+}
 
-interface Message {
+interface PresenceUser {
+  sessionId: string;
   id: string;
-  senderId: string;
-  text: string;
-  timestamp: string;
-  status: 'sent' | 'delivered' | 'read';
+  displayName: string;
+  avatarUrl: string;
+  onlineAt: string;
 }
 
 interface ChatAreaProps {
-  activeChat?: {
-    id: string;
-    name: string;
-    avatar: string;
-    status?: 'online' | 'offline';
-    isGroup?: boolean;
-    members?: number;
-  };
-  currentUser: {
-    id: string;
-    name: string;
-    avatar: string;
-  };
-  onStartCall: (video: boolean) => void;
+  currentUser: NexTalkUser;
+  onLogout: () => void;
 }
 
-const TypingIndicator = () => (
-  <div className="flex space-x-1">
-    <div className="w-1.5 h-1.5 bg-[#7F8C8D] rounded-full animate-bounce [animation-delay:-0.3s]"></div>
-    <div className="w-1.5 h-1.5 bg-[#7F8C8D] rounded-full animate-bounce [animation-delay:-0.15s]"></div>
-    <div className="w-1.5 h-1.5 bg-[#7F8C8D] rounded-full animate-bounce"></div>
-  </div>
-);
+const mergeMessages = (current: UiMessage[], incoming: UiMessage[]) => {
+  const byId = new Map(current.map((message) => [message.id, message]));
+  incoming.forEach((message) => {
+    const existing = byId.get(message.id);
+    byId.set(message.id, {
+      ...existing,
+      ...message,
+      delivery: message.delivery || existing?.delivery || 'sent',
+    });
+  });
 
-export const ChatArea: React.FC<ChatAreaProps> = ({ activeChat, currentUser, onStartCall }) => {
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [inputText, setInputText] = useState("");
-  const [isTyping, setIsTyping] = useState(false);
-  const [isGroupInfoOpen, setIsGroupInfoOpen] = useState(false);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  return [...byId.values()]
+    .filter((message) => !message.archived && message.created_at > cutoffIso())
+    .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+};
 
-  useEffect(() => {
-    if (activeChat) {
-      const fetchMessages = () => {
-        api.getMessages(activeChat.id).then((msgs: any[]) => {
-           // Transform timestamp if needed or use as is
-           setMessages(msgs.map(m => ({
-             ...m,
-             status: m.status || 'read',
-             timestamp: new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-           })));
-        });
-      };
+const dateLabel = (value: string) => {
+  const date = new Date(value);
+  const today = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+  if (date.toDateString() === today.toDateString()) return 'Today';
+  if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
+  return date.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
+};
 
-      fetchMessages();
-      const interval = setInterval(fetchMessages, 3000);
-      return () => clearInterval(interval);
-    }
-  }, [activeChat?.id]);
+const sameDay = (first: string, second: string) =>
+  new Date(first).toDateString() === new Date(second).toDateString();
 
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, isTyping]);
+export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => {
+  const [messages, setMessages] = useState<UiMessage[]>([]);
+  const [inputText, setInputText] = useState('');
+  const [connected, setConnected] = useState(false);
+  const [presenceUsers, setPresenceUsers] = useState<PresenceUser[]>([]);
+  const [onlineOpen, setOnlineOpen] = useState(false);
+  const [typingUsers, setTypingUsers] = useState<Map<string, string>>(new Map());
+  const [newMessageCount, setNewMessageCount] = useState(0);
+  const [historyLoading, setHistoryLoading] = useState(true);
 
-  const handleSend = async () => {
-    if (!inputText.trim() || !activeChat) return;
-    
-    const text = inputText;
-    setInputText("");
-    
-    // Optimistic update
-    const tempId = Date.now().toString();
-    const tempMsg: Message = {
-      id: tempId,
-      senderId: currentUser.id,
-      text: text,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      status: 'sent'
-    };
-    
-    setMessages(prev => [...prev, tempMsg]);
-    
-    try {
-      await api.sendMessage(activeChat.id, {
-        text,
-        senderId: currentUser.id,
-        senderName: currentUser.name,
-        senderAvatar: currentUser.avatar
-      });
-    } catch (error) {
-      console.error("Failed to send message", error);
+  const sessionIdRef = useRef(crypto.randomUUID());
+  const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+  const atBottomRef = useRef(true);
+  const typingStopRef = useRef<number | undefined>(undefined);
+  const typingTimersRef = useRef<Map<string, number>>(new Map());
+  const sendTimesRef = useRef<number[]>([]);
+  const previousMessageCountRef = useRef(0);
+
+  const addRealtimeMessage = (message: DatabaseMessage) => {
+    setMessages((current) => mergeMessages(current, [{ ...message, delivery: 'sent' }]));
+    if (message.user_id !== currentUser.id && !atBottomRef.current) {
+      setNewMessageCount((count) => count + 1);
     }
   };
 
-  if (!activeChat) {
-    return (
-      <div className="flex h-full flex-1 flex-col items-center justify-center bg-[#181818] text-center text-[#7F8C8D]">
-        <div className="mb-4 rounded-full bg-[#1E1E1E] p-6 shadow-inner">
-          <motion.div
-            initial={{ scale: 0.8, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={{ duration: 0.5 }}
-          >
-            <Send size={48} className="ml-1 text-[#4B6CB7]" />
-          </motion.div>
-        </div>
-        <h3 className="text-xl font-medium text-white">Select a chat to start messaging</h3>
-        <p className="mt-2 text-sm max-w-xs">Choose from your existing conversations or start a new one.</p>
-      </div>
-    );
-  }
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadHistory = async () => {
+      try {
+        const history = await chatStore.loadMessages();
+        if (!cancelled) {
+          setMessages((current) => mergeMessages(current, history.map((message) => ({
+            ...message,
+            delivery: 'sent',
+          }))));
+        }
+      } catch {
+        if (!cancelled) toast.error('Could not load message history.');
+      } finally {
+        if (!cancelled) setHistoryLoading(false);
+      }
+    };
+
+    loadHistory();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let disposed = false;
+    let retryTimer: number | undefined;
+    let attempts = 0;
+
+    const clearTypingUser = (sessionId: string) => {
+      const timer = typingTimersRef.current.get(sessionId);
+      if (timer) window.clearTimeout(timer);
+      typingTimersRef.current.delete(sessionId);
+      setTypingUsers((current) => {
+        const next = new Map(current);
+        next.delete(sessionId);
+        return next;
+      });
+    };
+
+    const connect = () => {
+      if (disposed) return;
+      const channel = supabase.channel('nex-talk-universal', {
+        config: {
+          presence: { key: sessionIdRef.current },
+          broadcast: { self: false },
+        },
+      });
+      channelRef.current = channel;
+
+      channel
+        .on('postgres_changes', {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'messages',
+        }, (payload) => {
+          addRealtimeMessage(payload.new as DatabaseMessage);
+        })
+        .on('presence', { event: 'sync' }, () => {
+          const state = channel.presenceState<PresenceUser>();
+          const users = Object.values(state)
+            .flat()
+            .map((entry) => entry as unknown as PresenceUser)
+            .filter((entry) => Boolean(entry?.sessionId));
+          setPresenceUsers(users);
+        })
+        .on('broadcast', { event: 'typing' }, ({ payload }) => {
+          const typing = payload as PresenceUser & { typing: boolean };
+          if (!typing.sessionId || typing.sessionId === sessionIdRef.current) return;
+          if (!typing.typing) {
+            clearTypingUser(typing.sessionId);
+            return;
+          }
+
+          setTypingUsers((current) => new Map(current).set(typing.sessionId, typing.displayName));
+          const existing = typingTimersRef.current.get(typing.sessionId);
+          if (existing) window.clearTimeout(existing);
+          typingTimersRef.current.set(
+            typing.sessionId,
+            window.setTimeout(() => clearTypingUser(typing.sessionId), 2_500),
+          );
+        })
+        .subscribe(async (status) => {
+          if (disposed || channelRef.current !== channel) return;
+          if (status === 'SUBSCRIBED') {
+            attempts = 0;
+            if (retryTimer) window.clearTimeout(retryTimer);
+            setConnected(true);
+            await channel.track({
+              sessionId: sessionIdRef.current,
+              id: currentUser.id,
+              displayName: currentUser.displayName,
+              avatarUrl: currentUser.avatarUrl,
+              onlineAt: new Date().toISOString(),
+            });
+            return;
+          }
+
+          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            setConnected(false);
+            if (retryTimer) window.clearTimeout(retryTimer);
+            const delay = Math.min(1_000 * 2 ** attempts, 30_000);
+            attempts += 1;
+            retryTimer = window.setTimeout(async () => {
+              if (channelRef.current === channel) channelRef.current = null;
+              await supabase.removeChannel(channel);
+              connect();
+            }, delay);
+          }
+        });
+    };
+
+    connect();
+    return () => {
+      disposed = true;
+      if (retryTimer) window.clearTimeout(retryTimer);
+      typingTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+      const channel = channelRef.current;
+      channelRef.current = null;
+      if (channel) {
+        channel.untrack();
+        supabase.removeChannel(channel);
+      }
+    };
+  }, [currentUser.id, currentUser.displayName, currentUser.avatarUrl]);
+
+  useEffect(() => {
+    const archive = () => {
+      const cutoff = cutoffIso();
+      setMessages((current) => current.filter(
+        (message) => !message.archived && message.created_at > cutoff,
+      ));
+      chatStore.archiveExpired().catch(() => undefined);
+    };
+
+    archive();
+    const interval = window.setInterval(archive, 3 * 60 * 1000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    const hasNewMessages = messages.length > previousMessageCountRef.current;
+    const latest = messages[messages.length - 1];
+    if (hasNewMessages && (atBottomRef.current || latest?.user_id === currentUser.id)) {
+      requestAnimationFrame(() => endRef.current?.scrollIntoView({
+        behavior: previousMessageCountRef.current ? 'smooth' : 'auto',
+      }));
+      setNewMessageCount(0);
+    }
+    previousMessageCountRef.current = messages.length;
+  }, [messages, currentUser.id]);
+
+  useEffect(() => {
+    const textarea = inputRef.current;
+    if (!textarea) return;
+    textarea.style.height = '0px';
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 96)}px`;
+  }, [inputText]);
+
+  const sendTyping = (typing: boolean) => {
+    channelRef.current?.send({
+      type: 'broadcast',
+      event: 'typing',
+      payload: {
+        sessionId: sessionIdRef.current,
+        id: currentUser.id,
+        displayName: currentUser.displayName,
+        avatarUrl: currentUser.avatarUrl,
+        onlineAt: new Date().toISOString(),
+        typing,
+      },
+    });
+  };
+
+  const handleInput = (value: string) => {
+    setInputText(value.slice(0, 1000));
+    sendTyping(Boolean(value.trim()));
+    if (typingStopRef.current) window.clearTimeout(typingStopRef.current);
+    typingStopRef.current = window.setTimeout(() => sendTyping(false), 1_400);
+  };
+
+  const insertMessage = async (message: UiMessage) => {
+    try {
+      const saved = await chatStore.sendMessage({
+        id: message.id,
+        userId: message.user_id,
+        displayName: message.display_name,
+        avatarUrl: message.avatar_url || '',
+        content: message.content,
+      });
+      setMessages((current) => mergeMessages(
+        current.filter((item) => item.id !== message.id),
+        [{ ...saved, delivery: 'sent' }],
+      ));
+    } catch {
+      setMessages((current) => current.map((item) =>
+        item.id === message.id ? { ...item, delivery: 'failed' } : item
+      ));
+      toast.error('Message failed to send. Tap it to retry.');
+    }
+  };
+
+  const handleSend = () => {
+    const content = inputText.trim();
+    if (!content) return;
+
+    const now = Date.now();
+    sendTimesRef.current = sendTimesRef.current.filter((time) => now - time < 10_000);
+    if (sendTimesRef.current.length >= 6) {
+      toast.error('Slow down for a moment before sending again.');
+      return;
+    }
+    sendTimesRef.current.push(now);
+
+    const message: UiMessage = {
+      id: crypto.randomUUID(),
+      user_id: currentUser.id,
+      display_name: currentUser.displayName,
+      avatar_url: currentUser.avatarUrl || null,
+      content,
+      created_at: new Date().toISOString(),
+      archived: false,
+      delivery: 'sending',
+    };
+
+    setMessages((current) => mergeMessages(current, [message]));
+    setInputText('');
+    sendTyping(false);
+    insertMessage(message);
+    requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
+  };
+
+  const retryMessage = (message: UiMessage) => {
+    if (message.delivery !== 'failed') return;
+    setMessages((current) => current.map((item) =>
+      item.id === message.id ? { ...item, delivery: 'sending' } : item
+    ));
+    insertMessage({ ...message, delivery: 'sending' });
+    inputRef.current?.focus({ preventScroll: true });
+  };
+
+  const handleListScroll = () => {
+    const list = listRef.current;
+    if (!list) return;
+    const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+    atBottomRef.current = nearBottom;
+    if (nearBottom) setNewMessageCount(0);
+  };
+
+  const jumpToLatest = () => {
+    endRef.current?.scrollIntoView({ behavior: 'smooth' });
+    setNewMessageCount(0);
+  };
+
+  const typingLabel = useMemo(() => {
+    const names = [...new Set(typingUsers.values())];
+    if (!names.length) return '';
+    if (names.length === 1) return `${names[0]} is typing…`;
+    if (names.length === 2) return `${names[0]} and ${names[1]} are typing…`;
+    return `${names.length} people are typing…`;
+  }, [typingUsers]);
 
   return (
-    <div className="flex h-full flex-1 flex-col bg-[#181818]">
-      {/* Header */}
-      <div className="flex h-[72px] items-center justify-between border-b border-[#2A2A2A] bg-[#1E1E1E] px-6">
-        <div 
-          className={`flex items-center gap-3 ${activeChat.isGroup ? 'cursor-pointer hover:opacity-80 transition-opacity' : ''}`}
-          onClick={() => activeChat.isGroup && setIsGroupInfoOpen(true)}
-        >
-          <Avatar 
-            src={activeChat.avatar} 
-            size="md" 
-            status={!activeChat.isGroup ? activeChat.status : undefined} 
-            fallback={activeChat.name.substring(0, 2).toUpperCase()}
+    <main className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#181818]">
+      <header className="z-20 flex min-h-16 shrink-0 items-center justify-between border-b border-[#2A2A2A] bg-[#1E1E1E]/95 px-3 pt-[env(safe-area-inset-top)] shadow-sm backdrop-blur-xl sm:min-h-[76px] sm:px-6">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <Avatar
+            src={currentUser.avatarUrl}
+            name={currentUser.displayName}
+            size="md"
+            status={connected ? 'online' : undefined}
           />
-          <div className="flex flex-col">
-            <span className="font-medium text-white">{activeChat.name}</span>
-            <div className="flex items-center gap-1.5 text-xs text-[#7F8C8D]">
-              {activeChat.isGroup ? (
-                <span>{activeChat.members || 8} members</span>
-              ) : (
-                <>
-                  <div className={`h-1.5 w-1.5 rounded-full ${activeChat.status === 'online' ? 'bg-[#2ECC71]' : 'bg-[#7F8C8D]'}`} />
-                  <span>{activeChat.status === 'online' ? 'Active now' : 'Offline'}</span>
-                </>
-              )}
-            </div>
+          <div className="min-w-0">
+            <div className="truncate text-sm font-semibold">{currentUser.displayName}</div>
+            <div className="truncate text-[11px] text-[#777]">Anonymous universal chat</div>
           </div>
         </div>
-        
-        <div className="flex items-center gap-4 text-[#B0B0B0]">
-           <button 
-             className="hover:text-white transition-colors p-2 hover:bg-[#2A2A2A] rounded-full"
-             onClick={() => onStartCall(false)}
-           >
-             <Phone size={20} />
-           </button>
-           <button 
-             className="hover:text-white transition-colors p-2 hover:bg-[#2A2A2A] rounded-full"
-             onClick={() => onStartCall(true)}
-           >
-             <Video size={20} />
-           </button>
-          <div className="h-6 w-[1px] bg-[#2A2A2A]" />
-          <button className="hover:text-white"><Search size={20} /></button>
-          <button 
-            className="hover:text-white"
-            onClick={() => activeChat.isGroup && setIsGroupInfoOpen(true)}
+
+        <div className="ml-2 flex shrink-0 items-center gap-1.5 sm:gap-3">
+          <button
+            type="button"
+            onClick={() => connected && setOnlineOpen(true)}
+            className={`flex h-9 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-medium transition sm:px-3 sm:text-xs ${
+              connected
+                ? 'bg-[#2ECC71]/10 text-[#b8c3bd] hover:bg-[#2ECC71]/15'
+                : 'bg-amber-500/10 text-amber-300'
+            }`}
+            aria-label={connected ? `View ${presenceUsers.length} online users` : 'Reconnecting'}
           >
-            <Info size={20} />
+            {connected ? (
+              <span className="h-2 w-2 rounded-full bg-[#2ECC71] shadow-[0_0_8px_#2ECC71]" />
+            ) : (
+              <WifiOff size={13} />
+            )}
+            <span>{connected ? `${Math.max(1, presenceUsers.length)} online` : 'Reconnecting…'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="rounded-full p-2.5 text-[#777] transition hover:bg-[#2A2A2A] hover:text-white"
+            aria-label="Log out"
+            title="Use another name"
+          >
+            <LogOut size={18} />
           </button>
         </div>
-      </div>
+      </header>
 
-      <GroupInfoModal 
-        isOpen={isGroupInfoOpen} 
-        onClose={() => setIsGroupInfoOpen(false)} 
-        chat={activeChat} 
-      />
-
-      {/* Messages */}
-      <div className="flex-1 overflow-y-auto p-6 scrollbar-thin scrollbar-thumb-[#2A2A2A]">
-        <div className="flex flex-col gap-4">
-          <div className="py-4 text-center text-xs text-[#7F8C8D]">
-            <span className="bg-[#1E1E1E] px-3 py-1 rounded-full border border-[#2A2A2A]">Today</span>
+      <div
+        ref={listRef}
+        onScroll={handleListScroll}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-6 sm:py-6"
+      >
+        <div className="mx-auto flex w-full max-w-5xl flex-col">
+          <div className="pb-5 text-center text-[10px] font-medium uppercase tracking-[0.2em] text-[#555]">
+            Messages disappear after 24 hours
           </div>
-          
-          {messages.map((msg) => {
-            const isMe = msg.senderId === currentUser.id;
+
+          {!historyLoading && messages.length === 0 && (
+            <div className="flex flex-col items-center justify-center py-16 text-center">
+              <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#232323] text-[#6A8DFF]">
+                <Send size={21} />
+              </div>
+              <p className="text-sm font-medium text-[#bbb]">No messages yet, say hi</p>
+              <p className="mt-1 text-xs text-[#555]">Everyone online will see it instantly.</p>
+            </div>
+          )}
+
+          {messages.map((message, index) => {
+            const previous = messages[index - 1];
+            const isMe = message.user_id === currentUser.id;
+            const showDate = !previous || !sameDay(previous.created_at, message.created_at);
+            const grouped = Boolean(
+              previous &&
+              previous.user_id === message.user_id &&
+              !showDate &&
+              new Date(message.created_at).getTime() - new Date(previous.created_at).getTime() < 5 * 60 * 1000,
+            );
+
             return (
-              <motion.div
-                key={msg.id}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                className={`flex w-full ${isMe ? 'justify-end' : 'justify-start'}`}
-              >
-                {!isMe && activeChat.isGroup && (
-                   <div className="mr-2 self-end pb-1">
-                     <Avatar size="sm" fallback="U" />
-                   </div>
-                )}
-                <div className={`flex max-w-[60%] flex-col ${isMe ? 'items-end' : 'items-start'}`}>
-                  {activeChat.isGroup && !isMe && (
-                    <span className="mb-1 ml-1 text-[10px] text-[#7F8C8D]">{msg.senderId === 'other' ? 'Alex Chen' : 'User'}</span>
-                  )}
-                  <div className={`px-4 py-3 rounded-2xl text-sm leading-relaxed shadow-sm ${
-                    isMe 
-                      ? 'bg-[#4B6CB7]/10 text-white border border-[#4B6CB7] rounded-tr-none' 
-                      : 'bg-[#1E1E1E] text-[#E0E0E0] border border-[#2A2A2A] rounded-tl-none'
-                  }`}>
-                    {msg.text}
+              <React.Fragment key={message.id}>
+                {showDate && (
+                  <div className="my-5 flex items-center gap-3 text-[10px] uppercase tracking-[0.16em] text-[#555]">
+                    <span className="h-px flex-1 bg-[#262626]" />
+                    {dateLabel(message.created_at)}
+                    <span className="h-px flex-1 bg-[#262626]" />
                   </div>
-                  <div className="mt-1 flex items-center gap-1 text-[10px] text-[#7F8C8D]">
-                    <span>{msg.timestamp}</span>
-                    {isMe && (
-                      <span className={msg.status === 'read' ? 'text-[#4B6CB7]' : ''}>
-                        {msg.status === 'read' ? <CheckCheck size={12} /> : <Check size={12} />}
+                )}
+                <motion.div
+                  initial={{ opacity: 0, y: 6, scale: 0.99 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  transition={{ duration: 0.18 }}
+                  className={`flex w-full ${isMe ? 'justify-end' : 'justify-start'} ${
+                    grouped ? 'mt-1' : 'mt-3'
+                  }`}
+                >
+                  {!isMe && (
+                    <div className="mr-2 w-7 shrink-0 sm:mr-3 sm:w-8">
+                      {!grouped && (
+                        <Avatar
+                          size="sm"
+                          src={message.avatar_url || ''}
+                          name={message.display_name}
+                        />
+                      )}
+                    </div>
+                  )}
+                  <div className={`flex max-w-[84%] flex-col sm:max-w-[70%] lg:max-w-[60%] ${
+                    isMe ? 'items-end' : 'items-start'
+                  }`}>
+                    {!isMe && !grouped && (
+                      <span className="mb-1 ml-1 text-[11px] font-semibold text-[#8991a0]">
+                        {message.display_name}
                       </span>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => retryMessage(message)}
+                      disabled={message.delivery !== 'failed'}
+                      className={`break-words px-3.5 py-2.5 text-left text-[15px] leading-relaxed shadow-sm sm:px-4 ${
+                        isMe
+                          ? message.delivery === 'failed'
+                            ? 'rounded-[20px] rounded-tr-sm border border-red-500/50 bg-red-500/10 text-red-100'
+                            : 'rounded-[20px] rounded-tr-sm bg-gradient-to-br from-[#4F6EF7] to-[#3F54D1] text-white'
+                          : 'rounded-[20px] rounded-tl-sm border border-[#2A2A2A] bg-[#232323] text-[#e5e5e5]'
+                      }`}
+                    >
+                      {message.content}
+                    </button>
+                    <div className={`mt-1 flex items-center gap-1 px-1 text-[10px] ${
+                      message.delivery === 'failed' ? 'text-red-400' : 'text-[#666]'
+                    }`}>
+                      <span>{new Date(message.created_at).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}</span>
+                      {isMe && message.delivery === 'sending' && <Clock3 size={11} />}
+                      {isMe && message.delivery === 'sent' && <Check size={12} className="text-[#8fa2ff]" />}
+                      {isMe && message.delivery === 'failed' && (
+                        <span className="flex items-center gap-1"><RefreshCw size={10} /> Failed · tap to retry</span>
+                      )}
+                    </div>
                   </div>
-                </div>
-              </motion.div>
+                </motion.div>
+              </React.Fragment>
             );
           })}
-          
-          {isTyping && (
-             <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="flex w-full justify-start"
-              >
-                <div className="flex items-center gap-2">
-                   <div className="bg-[#1E1E1E] rounded-2xl rounded-tl-none border border-[#2A2A2A] p-2">
-                      <TypingIndicator />
-                   </div>
-                   <span className="text-xs text-[#7F8C8D]">{activeChat.name} is typing...</span>
-                </div>
-              </motion.div>
-          )}
-          <div ref={messagesEndRef} />
+          <div ref={endRef} />
         </div>
       </div>
 
-      {/* Input */}
-      <div className="border-t border-[#2A2A2A] bg-[#1E1E1E] p-4">
-        <div className="flex items-center gap-3">
-          <button className="text-[#B0B0B0] hover:text-white transition-colors">
-            <Smile size={24} />
-          </button>
-          <button className="text-[#B0B0B0] hover:text-white transition-colors">
-            <Paperclip size={24} />
-          </button>
-          <div className="relative flex-1">
-            <input
-              type="text"
-              value={inputText}
-              onChange={(e) => setInputText(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-              placeholder="Type a message..."
-              className="w-full rounded-xl border border-[#2A2A2A] bg-[#121212] px-4 py-3 pr-12 text-sm text-white placeholder-[#7F8C8D] focus:border-[#4B6CB7] focus:outline-none focus:ring-1 focus:ring-[#4B6CB7]"
-            />
-          </div>
-          <Button 
-            variant="primary" 
-            size="icon" 
-            onClick={handleSend}
-            disabled={!inputText.trim()}
-            className="rounded-xl h-11 w-11"
+      <AnimatePresence>
+        {newMessageCount > 0 && (
+          <motion.button
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            type="button"
+            onClick={jumpToLatest}
+            className="absolute bottom-24 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-[#4F6EF7] px-3.5 py-2 text-xs font-semibold text-white shadow-xl"
           >
-            <Send size={20} className={inputText.trim() ? "ml-0.5" : ""} />
-          </Button>
+            <ChevronDown size={14} />
+            {newMessageCount} new {newMessageCount === 1 ? 'message' : 'messages'}
+          </motion.button>
+        )}
+      </AnimatePresence>
+
+      <footer className="shrink-0 border-t border-[#292929] bg-[#1E1E1E] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pt-3">
+        <div className="mx-auto h-5 max-w-5xl pl-3 text-[11px] text-[#76809a]">
+          {typingLabel}
         </div>
-      </div>
-    </div>
+        <div className="mx-auto flex w-full max-w-5xl items-end gap-2 rounded-[24px] border border-[#343434] bg-[#151515] p-1.5 pl-4 shadow-[0_-8px_24px_rgba(0,0,0,0.16)] focus-within:border-[#5973ff]/70">
+          <textarea
+            ref={inputRef}
+            value={inputText}
+            rows={1}
+            maxLength={1000}
+            enterKeyHint="send"
+            aria-label="Message"
+            placeholder="Message everyone…"
+            onChange={(event) => handleInput(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                handleSend();
+              }
+            }}
+            className="max-h-24 min-h-10 min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-2.5 text-base leading-5 text-white outline-none placeholder:text-[#555]"
+          />
+          <button
+            type="button"
+            disabled={!inputText.trim()}
+            onMouseDown={(event) => event.preventDefault()}
+            onPointerDown={(event) => event.preventDefault()}
+            onTouchStart={(event) => event.preventDefault()}
+            onTouchEnd={(event) => {
+              event.preventDefault();
+              handleSend();
+            }}
+            onClick={handleSend}
+            aria-label="Send message"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-tr from-[#4F6EF7] to-[#6A8DFF] text-white shadow-lg shadow-blue-950/30 transition enabled:hover:brightness-110 disabled:bg-[#2A2A2A] disabled:text-[#555] disabled:shadow-none"
+          >
+            <Send size={18} className={inputText.trim() ? 'ml-0.5' : ''} />
+          </button>
+        </div>
+        <div className="mx-auto mt-1 flex max-w-5xl justify-end pr-2 text-[10px] text-[#4f4f4f]">
+          {inputText.length}/1000
+        </div>
+      </footer>
+
+      <AnimatePresence>
+        {onlineOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="absolute inset-0 z-40 flex items-end justify-center bg-black/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setOnlineOpen(false);
+            }}
+          >
+            <motion.div
+              initial={{ y: 24, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 24, opacity: 0 }}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="online-title"
+              className="max-h-[72dvh] w-full max-w-sm overflow-hidden rounded-t-3xl border border-[#303030] bg-[#191919] pb-[env(safe-area-inset-bottom)] shadow-2xl sm:rounded-3xl"
+            >
+              <div className="flex items-center justify-between border-b border-[#292929] px-5 py-4">
+                <div>
+                  <h2 id="online-title" className="flex items-center gap-2 font-semibold">
+                    <Users size={17} className="text-[#6A8DFF]" />
+                    Online now
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[#666]">{presenceUsers.length} connected</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setOnlineOpen(false)}
+                  className="rounded-full p-2 text-[#777] hover:bg-[#292929] hover:text-white"
+                  aria-label="Close online users"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="max-h-[55dvh] overflow-y-auto p-3">
+                {presenceUsers.map((user) => (
+                  <div key={user.sessionId} className="flex items-center gap-3 rounded-xl px-3 py-2.5 hover:bg-[#222]">
+                    <Avatar src={user.avatarUrl} name={user.displayName} size="md" status="online" />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-medium">
+                        {user.displayName}
+                        {user.sessionId === sessionIdRef.current && (
+                          <span className="ml-1.5 text-xs font-normal text-[#6A8DFF]">(you)</span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-[#666]">Online</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </main>
   );
 };

@@ -1,170 +1,106 @@
-import React, { useState, useEffect } from 'react';
-import { Sidebar } from './components/nex-talk/Sidebar';
+import React, { useEffect, useState } from 'react';
+import { toast, Toaster } from 'sonner';
 import { ChatArea } from './components/nex-talk/ChatArea';
 import { LoginScreen } from './components/nex-talk/LoginScreen';
-import { OnlineSidebar } from './components/nex-talk/OnlineSidebar';
-import { SettingsScreen } from './components/nex-talk/SettingsScreen';
-import { ProfileModal } from './components/nex-talk/ProfileModal';
-import { CallModal } from './components/nex-talk/CallModal';
-import { api } from './utils/api';
+import { chatStore, type NexTalkUser } from './utils/supabase';
 
-// Mock initial data
-const INITIAL_USER = {
-  id: 'me',
-  name: '',
-  avatar: '',
-  status: 'online' as const,
-  bio: 'Available'
+const STORAGE_KEY = 'nex-talk-user';
+
+const loadUser = (): NexTalkUser | null => {
+  try {
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+    if (!stored?.id) return null;
+
+    // Migrate profiles saved by earlier NexTalk versions.
+    return {
+      id: stored.id,
+      displayName: stored.displayName || stored.name || '',
+      avatarUrl: stored.avatarUrl || stored.avatar || '',
+    };
+  } catch {
+    return null;
+  }
+};
+
+const saveUser = (user: NexTalkUser) => {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(user));
 };
 
 export default function App() {
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [currentUser, setCurrentUser] = useState(INITIAL_USER);
-  const [activeChatId, setActiveChatId] = useState<string | undefined>();
-  const [isOnlineSidebarOpen, setIsOnlineSidebarOpen] = useState(false);
-  const [mainView, setMainView] = useState<'chat' | 'settings'>('chat');
-  const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
-  const [chats, setChats] = useState<any[]>([]);
-  const [onlineUsers, setOnlineUsers] = useState<any[]>([]);
-  
-  // Call State
-  const [isCallModalOpen, setIsCallModalOpen] = useState(false);
-  const [isVideoCall, setIsVideoCall] = useState(false);
+  const [currentUser, setCurrentUser] = useState<NexTalkUser | null>(loadUser);
+  const [isJoining, setIsJoining] = useState(false);
 
   useEffect(() => {
-    if (isLoggedIn) {
-        const fetchData = async () => {
-            try {
-                const [chatsData, usersData] = await Promise.all([
-                  api.getChats(),
-                  api.getUsers()
-                ]);
-                
-                if (Array.isArray(chatsData)) {
-                    setChats(chatsData);
-                }
-                
-                if (Array.isArray(usersData)) {
-                    // Filter out current user from online list
-                    setOnlineUsers(usersData.filter((u: any) => u.id !== currentUser.id));
-                }
-            } catch (e) {
-                console.error("Failed to fetch data", e);
-            }
-        };
+    const viewport = window.visualViewport;
+    const updateViewportHeight = () => {
+      const height = viewport?.height || window.innerHeight;
+      document.documentElement.style.setProperty('--app-height', `${Math.round(height)}px`);
+    };
 
-        fetchData();
-        const interval = setInterval(fetchData, 5000);
-        return () => clearInterval(interval);
-    }
-  }, [isLoggedIn, currentUser.id]);
+    updateViewportHeight();
+    viewport?.addEventListener('resize', updateViewportHeight);
+    viewport?.addEventListener('scroll', updateViewportHeight);
+    window.addEventListener('resize', updateViewportHeight);
 
-  const handleCreateChat = async (name: string, isGroup: boolean) => {
+    return () => {
+      viewport?.removeEventListener('resize', updateViewportHeight);
+      viewport?.removeEventListener('scroll', updateViewportHeight);
+      window.removeEventListener('resize', updateViewportHeight);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    saveUser(currentUser);
+    chatStore.ensureBackend()
+      .then(() => chatStore.saveProfile(currentUser))
+      .catch(() => undefined);
+  }, [currentUser]);
+
+  const handleJoin = async (displayName: string, avatar: Blob | null) => {
+    setIsJoining(true);
+    const id = crypto.randomUUID();
+    let avatarUrl = '';
+    let backendAvailable = true;
+
     try {
-        const newChat = {
-            id: crypto.randomUUID(),
-            name,
-            isGroup,
-            avatar: `https://ui-avatars.com/api/?name=${name}&background=random`,
-            members: isGroup ? 1 : 2,
-            status: 'online',
-            lastMessage: 'Chat created',
-            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            unreadCount: 0
-        };
-        await api.createChat(newChat);
-        setChats(prev => [newChat, ...prev]);
-        setActiveChatId(newChat.id);
-    } catch (e) {
-        console.error("Failed to create chat", e);
+      await chatStore.ensureBackend();
+    } catch {
+      backendAvailable = false;
+      toast.error('Could not reach NexTalk. Reconnecting in the background.');
     }
+
+    if (avatar && backendAvailable) {
+      try {
+        avatarUrl = await chatStore.uploadAvatar(id, avatar);
+      } catch {
+        toast.error('Avatar upload failed. You can still chat with your initial.');
+      }
+    }
+
+    const user = { id, displayName, avatarUrl };
+    setCurrentUser(user);
+    saveUser(user);
+
+    if (backendAvailable) {
+      await chatStore.saveProfile(user).catch(() => undefined);
+    }
+    setIsJoining(false);
   };
 
-  const handleJoin = (username: string, avatar: string) => {
-    const sessionId = crypto.randomUUID();
-    const newUser = { ...currentUser, id: sessionId, name: username, avatar };
-    setCurrentUser(newUser);
-    setIsLoggedIn(true);
-    
-    // Create user in backend
-    api.updateUser(sessionId, { 
-       name: username, 
-       avatar, 
-       status: 'online',
-       role: 'Member' 
-    }).catch(console.error);
+  const handleLogout = () => {
+    localStorage.removeItem(STORAGE_KEY);
+    setCurrentUser(null);
   };
-
-  const handleSelectChat = (chatId: string) => {
-    setActiveChatId(chatId);
-    setMainView('chat');
-  };
-
-  const handleUpdateProfile = (data: any) => {
-    const updatedUser = { ...currentUser, ...data };
-    setCurrentUser(updatedUser);
-    api.updateUser(currentUser.id, data).catch(console.error);
-  };
-
-  const handleStartCall = (video: boolean) => {
-    setIsVideoCall(video);
-    setIsCallModalOpen(true);
-  };
-
-  if (!isLoggedIn) {
-    return <LoginScreen onJoin={handleJoin} />;
-  }
-
-  const activeChat = chats.find(c => c.id === activeChatId);
 
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-[#121212] font-sans text-white">
-      <Sidebar 
-        currentUser={currentUser}
-        chats={chats}
-        onlineUsers={onlineUsers}
-        activeChatId={mainView === 'chat' ? activeChatId : undefined}
-        onSelectChat={handleSelectChat}
-        onCreateChat={handleCreateChat}
-        onToggleOnlineSidebar={() => setIsOnlineSidebarOpen(!isOnlineSidebarOpen)}
-        onOpenProfile={() => setIsProfileModalOpen(true)}
-        onOpenSettings={() => setMainView('settings')}
-      />
-      
-      {mainView === 'chat' ? (
-        <ChatArea 
-          activeChat={activeChat} 
-          currentUser={currentUser} 
-          onStartCall={handleStartCall}
-        />
+    <div className="h-[var(--app-height,100dvh)] w-full overflow-hidden bg-[#121212] font-sans text-white">
+      <Toaster position="top-center" theme="dark" richColors />
+      {currentUser ? (
+        <ChatArea currentUser={currentUser} onLogout={handleLogout} />
       ) : (
-        <SettingsScreen />
+        <LoginScreen onJoin={handleJoin} isJoining={isJoining} />
       )}
-
-      <OnlineSidebar 
-        isOpen={isOnlineSidebarOpen} 
-        onClose={() => setIsOnlineSidebarOpen(false)}
-        users={onlineUsers}
-        onMessageUser={(userId) => {
-           console.log("Message user:", userId);
-           setIsOnlineSidebarOpen(false);
-           // Logic to find or create chat with user would go here
-        }}
-      />
-
-      <ProfileModal 
-        isOpen={isProfileModalOpen}
-        onClose={() => setIsProfileModalOpen(false)}
-        currentUser={currentUser}
-        onSave={handleUpdateProfile}
-      />
-      
-      <CallModal 
-        isOpen={isCallModalOpen}
-        onClose={() => setIsCallModalOpen(false)}
-        activeChat={activeChat}
-        isVideo={isVideoCall}
-      />
     </div>
   );
 }

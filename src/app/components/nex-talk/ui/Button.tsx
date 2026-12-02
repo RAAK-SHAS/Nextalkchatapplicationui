@@ -7,10 +7,10 @@ function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: 'primary' | 'secondary' | 'icon' | 'danger';
+type ButtonProps = Omit<React.ComponentProps<typeof motion.button>, 'ref'> & {
+  variant?: 'primary' | 'secondary' | 'outline' | 'icon' | 'danger';
   size?: 'sm' | 'md' | 'lg' | 'icon';
-}
+};
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant = 'primary', size = 'md', children, ...props }, ref) => {
@@ -19,6 +19,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     const variants = {
       primary: "bg-[#4B6CB7] text-white hover:brightness-110 shadow-sm",
       secondary: "border border-[#4B6CB7] text-[#4B6CB7] hover:bg-[#4B6CB7]/10",
+      outline: "border border-[#3A3A3A] bg-transparent text-[#B0B0B0] hover:bg-[#2A2A2A] hover:text-white",
       icon: "text-[#B0B0B0] hover:text-white hover:bg-[#2A2A2A]",
       danger: "bg-[#E74C3C] text-white hover:brightness-110",
     };

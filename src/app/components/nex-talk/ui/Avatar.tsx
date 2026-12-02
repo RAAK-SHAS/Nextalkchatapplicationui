@@ -1,6 +1,7 @@
 import React from 'react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import { AnimatedAvatarFallback } from './AnimatedAvatarFallback';
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -8,6 +9,7 @@ function cn(...inputs: ClassValue[]) {
 
 interface AvatarProps {
   src?: string;
+  name?: string;
   alt?: string;
   fallback?: string;
   size?: 'sm' | 'md' | 'lg' | 'xl';
@@ -17,6 +19,7 @@ interface AvatarProps {
 
 export const Avatar: React.FC<AvatarProps> = ({ 
   src, 
+  name,
   alt = "User", 
   fallback = "U", 
   size = 'md', 
@@ -47,6 +50,8 @@ export const Avatar: React.FC<AvatarProps> = ({
       )}>
         {src ? (
           <img className="aspect-square h-full w-full object-cover" src={src} alt={alt} />
+        ) : name ? (
+          <AnimatedAvatarFallback name={name} size={size} />
         ) : (
           <span>{fallback}</span>
         )}

@@ -1,0 +1,11 @@
+{
+  "title": "01",
+  "description": "Connect and collaborate seamlessly with colleagues using this professional real-time chat platform, designed for efficient communication and minimal distraction.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
