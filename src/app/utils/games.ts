@@ -239,6 +239,17 @@ const bingoMove = (g: BingoState, seat: number, move: { t: 'mark'; n: number } |
   return null;
 };
 
+/* ---------------- Chat invites ---------------- */
+// An invite travels as a normal chat message so it uses the same delivery paths.
+export interface GameInvite { code: string; game: GameId; host: string }
+
+export const inviteToken = (code: string, game: GameId, host: string) => `::game|${code}|${game}|${host}::`;
+
+export const parseInvite = (content: string): GameInvite | null => {
+  const m = /^::game\|([A-Z0-9]{5})\|(tictactoe|connect4|dots|bingo)\|([\s\S]{1,48})::$/.exec(content);
+  return m ? { code: m[1], game: m[2] as GameId, host: m[3] } : null;
+};
+
 /* ---------------- Dispatch ---------------- */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const initGame = (game: GameId, players: number): any => {

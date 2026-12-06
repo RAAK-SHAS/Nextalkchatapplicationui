@@ -178,7 +178,9 @@ const RoomView: React.FC<{
   me: NexTalkUser;
   onInfo: (info: RoomInfo | null) => void;
   onLeave: () => void;
-}> = ({ roomId, hostGame, me, onInfo, onLeave }) => {
+  onInvite?: (code: string, game: GameId) => void;
+}> = ({ roomId, hostGame, me, onInfo, onLeave, onInvite }) => {
+  const [invited, setInvited] = useState(false);
   const { state, members, isHost, start, act, hostGone, notFound, mySeat } = useGameRoom(roomId, me, hostGame);
   const meta = state ? GAMES.find((g) => g.id === state.game) : undefined;
 
@@ -238,6 +240,17 @@ const RoomView: React.FC<{
 
       <p role="status" className="text-base font-bold">{banner}</p>
 
+      {isHost && state.status === 'waiting' && onInvite && (
+        <button
+          type="button"
+          disabled={invited}
+          onClick={() => { onInvite(roomId, state.game); setInvited(true); }}
+          className="h-10 rounded-xl border border-[#3A3A45] px-4 text-xs font-bold text-[#67e8f9] disabled:text-[#8E8E9C]"
+        >
+          {invited ? 'Invite sent to the chat' : 'Invite everyone in the chat'}
+        </button>
+      )}
+
       {state.status !== 'waiting' && g && (
         inGame
           ? <GameBoard game={state.game} g={g} seats={state.seats} mySeat={mySeat} act={act} />
@@ -266,8 +279,15 @@ const RoomView: React.FC<{
 };
 
 /* ------------------------------------------------------------------ hub */
-export const GameHub: React.FC<{ currentUser: NexTalkUser; onClose: () => void }> = ({ currentUser, onClose }) => {
-  const [view, setView] = useState<{ roomId: string; host: GameId | null } | null>(null);
+export const GameHub: React.FC<{
+  currentUser: NexTalkUser;
+  onClose: () => void;
+  initialRoom?: string | null;
+  onInvite?: (code: string, game: GameId) => void;
+}> = ({ currentUser, onClose, initialRoom = null, onInvite }) => {
+  const [view, setView] = useState<{ roomId: string; host: GameId | null } | null>(
+    initialRoom ? { roomId: initialRoom, host: null } : null,
+  );
   const [rooms, setRooms] = useState<RoomInfo[]>([]);
   const [code, setCode] = useState('');
   const [sessionId] = useState(() => uuid());
@@ -348,7 +368,7 @@ export const GameHub: React.FC<{ currentUser: NexTalkUser; onClose: () => void }
 
         <div className="overflow-y-auto p-5">
           {view ? (
-            <RoomView key={view.roomId} roomId={view.roomId} hostGame={view.host} me={currentUser} onInfo={setInfo} onLeave={() => setView(null)} />
+            <RoomView key={view.roomId} roomId={view.roomId} hostGame={view.host} me={currentUser} onInfo={setInfo} onLeave={() => setView(null)} onInvite={onInvite} />
           ) : (
             <div className="flex flex-col gap-5">
               <div className="grid gap-3">

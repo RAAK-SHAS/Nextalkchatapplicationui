@@ -16,6 +16,8 @@ import { toast } from 'sonner';
 import { Avatar } from './ui/Avatar';
 import { Logo } from './Logo';
 import { GameHub } from './GameHub';
+import { InviteCard } from './InviteCard';
+import { inviteToken, parseInvite, type GameId } from '../../utils/games';
 import {
   chatStore,
   cutoffIso,
@@ -95,6 +97,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => 
   const [newMessageCount, setNewMessageCount] = useState(0);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [gamesOpen, setGamesOpen] = useState(false);
+  const [joinCode, setJoinCode] = useState<string | null>(null);
   const [confirmExit, setConfirmExit] = useState(false);
   const [exiting, setExiting] = useState(false);
 
@@ -412,6 +415,38 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => 
     requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
   };
 
+  const sendInvite = (code: string, game: GameId) => {
+    const now = Date.now();
+    sendTimesRef.current = sendTimesRef.current.filter((time) => now - time < 10_000);
+    if (sendTimesRef.current.length >= 6) {
+      toast.error('Slow down for a moment before sending again.');
+      return;
+    }
+    sendTimesRef.current.push(now);
+    const message: UiMessage = {
+      id: uuid(),
+      user_id: currentUser.id,
+      display_name: currentUser.displayName,
+      avatar_url: currentUser.avatarUrl || null,
+      content: inviteToken(code, game, currentUser.displayName),
+      created_at: new Date().toISOString(),
+      archived: false,
+      delivery: 'sending',
+    };
+    setMessages((current) => mergeMessages(current, [message]));
+    insertMessage(message);
+  };
+
+  const openInvite = (code: string) => {
+    setJoinCode(code);
+    setGamesOpen(true);
+  };
+
+  const closeGames = () => {
+    setGamesOpen(false);
+    setJoinCode(null);
+  };
+
   const retryMessage = (message: UiMessage) => {
     if (message.delivery !== 'failed') return;
     setMessages((current) => current.map((item) =>
@@ -461,7 +496,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => 
         <div className="ml-2 flex shrink-0 items-center gap-1.5 sm:gap-3">
           <button
             type="button"
-            onClick={() => setGamesOpen(true)}
+            onClick={() => { setJoinCode(null); setGamesOpen(true); }}
             className="flex h-9 items-center gap-1.5 rounded-full bg-gradient-to-br from-[#4f46e5] to-[#7c3aed] px-3 text-xs font-bold text-white shadow-lg shadow-indigo-950/40 transition hover:brightness-110"
             aria-label="Open games"
           >
@@ -516,6 +551,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => 
           {messages.map((message, index) => {
             const previous = messages[index - 1];
             const isMe = message.user_id === currentUser.id;
+            const invite = parseInvite(message.content);
             const showDate = !previous || !sameDay(previous.created_at, message.created_at);
             const grouped = Boolean(
               previous &&
@@ -560,6 +596,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => 
                         {message.display_name}
                       </span>
                     )}
+                    {invite && message.delivery !== 'failed' ? (
+                      <InviteCard invite={invite} isMe={isMe} createdAt={message.created_at} onJoin={openInvite} />
+                    ) : (
                     <button
                       type="button"
                       onClick={() => retryMessage(message)}
@@ -574,6 +613,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => 
                     >
                       {message.content}
                     </button>
+                    )}
                     <div className={`mt-1 flex items-center gap-1 px-1 text-[10px] ${
                       message.delivery === 'failed' ? 'text-red-400' : 'text-[#666]'
                     }`}>
@@ -656,7 +696,15 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => 
         </div>
       </footer>
 
-      {gamesOpen && <GameHub currentUser={currentUser} onClose={() => setGamesOpen(false)} />}
+      {gamesOpen && (
+        <GameHub
+          key={joinCode ?? 'menu'}
+          currentUser={currentUser}
+          onClose={closeGames}
+          initialRoom={joinCode}
+          onInvite={sendInvite}
+        />
+      )}
 
       <AnimatePresence>
         {confirmExit && (
