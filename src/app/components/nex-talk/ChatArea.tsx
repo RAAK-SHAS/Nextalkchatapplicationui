@@ -4,6 +4,7 @@ import {
   Check,
   ChevronDown,
   Clock3,
+  Gamepad2,
   LogOut,
   RefreshCw,
   Send,
@@ -13,6 +14,8 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Avatar } from './ui/Avatar';
+import { Logo } from './Logo';
+import { GameHub } from './GameHub';
 import {
   chatStore,
   cutoffIso,
@@ -36,7 +39,7 @@ interface PresenceUser {
 
 interface ChatAreaProps {
   currentUser: NexTalkUser;
-  onLogout: () => void;
+  onLogout: () => void | Promise<void>;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -91,6 +94,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => 
   const [typingUsers, setTypingUsers] = useState<Map<string, string>>(new Map());
   const [newMessageCount, setNewMessageCount] = useState(0);
   const [historyLoading, setHistoryLoading] = useState(true);
+  const [gamesOpen, setGamesOpen] = useState(false);
+  const [confirmExit, setConfirmExit] = useState(false);
+  const [exiting, setExiting] = useState(false);
 
   const sessionIdRef = useRef(uuid());
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
@@ -437,45 +443,50 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => 
   }, [typingUsers]);
 
   return (
-    <main className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#181818]">
-      <header className="z-20 flex min-h-16 shrink-0 items-center justify-between border-b border-[#2A2A2A] bg-[#1E1E1E]/95 px-3 pt-[env(safe-area-inset-top)] shadow-sm backdrop-blur-xl sm:min-h-[76px] sm:px-6">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <Avatar
-            src={currentUser.avatarUrl}
-            name={currentUser.displayName}
-            size="md"
-            status={connected ? 'online' : undefined}
-          />
-          <div className="min-w-0">
-            <div className="truncate text-sm font-semibold">{currentUser.displayName}</div>
-            <div className="truncate text-[11px] text-[#777]">Anonymous universal chat</div>
+    <main className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-transparent">
+      <header className="z-20 flex min-h-16 shrink-0 items-center justify-between gap-2 border-b border-[#23232A] bg-[#15151A]/80 px-3 pt-[env(safe-area-inset-top)] backdrop-blur-xl sm:min-h-[76px] sm:px-6">
+        <div className="flex min-w-0 items-center gap-3">
+          <Logo size="sm" />
+          <div className="hidden min-w-0 items-center gap-2 rounded-full bg-[#1F1F26] py-1 pl-1 pr-3 md:flex">
+            <Avatar
+              src={currentUser.avatarUrl}
+              name={currentUser.displayName}
+              size="md"
+              status={connected ? 'online' : undefined}
+            />
+            <span className="max-w-[10rem] truncate text-sm font-semibold">{currentUser.displayName}</span>
           </div>
         </div>
 
         <div className="ml-2 flex shrink-0 items-center gap-1.5 sm:gap-3">
           <button
             type="button"
+            onClick={() => setGamesOpen(true)}
+            className="flex h-9 items-center gap-1.5 rounded-full bg-gradient-to-br from-[#4f46e5] to-[#7c3aed] px-3 text-xs font-bold text-white shadow-lg shadow-indigo-950/40 transition hover:brightness-110"
+            aria-label="Open games"
+          >
+            <Gamepad2 size={16} />
+            <span className="hidden sm:inline">Games</span>
+          </button>
+          <button
+            type="button"
             onClick={() => connected && setOnlineOpen(true)}
-            className={`flex h-9 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-medium transition sm:px-3 sm:text-xs ${
+            className={`flex h-9 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-semibold transition sm:px-3 sm:text-xs ${
               connected
-                ? 'bg-[#2ECC71]/10 text-[#b8c3bd] hover:bg-[#2ECC71]/15'
+                ? 'bg-[#22d3ee]/10 text-[#67e8f9] hover:bg-[#22d3ee]/15'
                 : 'bg-amber-500/10 text-amber-300'
             }`}
             aria-label={connected ? `View ${presenceUsers.length} online users` : 'Reconnecting'}
           >
-            {connected ? (
-              <span className="h-2 w-2 rounded-full bg-[#2ECC71] shadow-[0_0_8px_#2ECC71]" />
-            ) : (
-              <WifiOff size={13} />
-            )}
+            {connected ? <span className="nt-dot" /> : <WifiOff size={13} />}
             <span>{connected ? `${Math.max(1, presenceUsers.length)} online` : 'Reconnecting…'}</span>
           </button>
           <button
             type="button"
-            onClick={onLogout}
-            className="rounded-full p-2.5 text-[#777] transition hover:bg-[#2A2A2A] hover:text-white"
-            aria-label="Log out"
-            title="Use another name"
+            onClick={() => setConfirmExit(true)}
+            className="rounded-full p-2.5 text-[#A0A0AD] transition hover:bg-[#23232A] hover:text-white"
+            aria-label="Exit and choose a new name"
+            title="Exit and choose a new name"
           >
             <LogOut size={18} />
           </button>
@@ -494,7 +505,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => 
 
           {!historyLoading && messages.length === 0 && (
             <div className="flex flex-col items-center justify-center py-16 text-center">
-              <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#232323] text-[#6A8DFF]">
+              <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#232323] text-[#67e8f9]">
                 <Send size={21} />
               </div>
               <p className="text-sm font-medium text-[#bbb]">No messages yet, say hi</p>
@@ -557,8 +568,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => 
                         isMe
                           ? message.delivery === 'failed'
                             ? 'rounded-[20px] rounded-tr-sm border border-red-500/50 bg-red-500/10 text-red-100'
-                            : 'rounded-[20px] rounded-tr-sm bg-gradient-to-br from-[#4F6EF7] to-[#3F54D1] text-white'
-                          : 'rounded-[20px] rounded-tl-sm border border-[#2A2A2A] bg-[#232323] text-[#e5e5e5]'
+                            : 'rounded-[20px] rounded-tr-sm bg-gradient-to-br from-[#4f46e5] to-[#7c3aed] text-white'
+                          : 'rounded-[20px] rounded-tl-sm border border-white/[0.06] bg-[#1F1F26] text-[#ECECF2]'
                       }`}
                     >
                       {message.content}
@@ -571,7 +582,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => 
                         minute: '2-digit',
                       })}</span>
                       {isMe && message.delivery === 'sending' && <Clock3 size={11} />}
-                      {isMe && message.delivery === 'sent' && <Check size={12} className="text-[#8fa2ff]" />}
+                      {isMe && message.delivery === 'sent' && <Check size={12} className="text-[#67e8f9]" />}
                       {isMe && message.delivery === 'failed' && (
                         <span className="flex items-center gap-1"><RefreshCw size={10} /> Failed · tap to retry</span>
                       )}
@@ -593,7 +604,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => 
             exit={{ opacity: 0, y: 8 }}
             type="button"
             onClick={jumpToLatest}
-            className="absolute bottom-24 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-[#4F6EF7] px-3.5 py-2 text-xs font-semibold text-white shadow-xl"
+            className="absolute bottom-24 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-[#4f46e5] px-3.5 py-2 text-xs font-semibold text-white shadow-xl"
           >
             <ChevronDown size={14} />
             {newMessageCount} new {newMessageCount === 1 ? 'message' : 'messages'}
@@ -601,11 +612,11 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => 
         )}
       </AnimatePresence>
 
-      <footer className="shrink-0 border-t border-[#292929] bg-[#1E1E1E] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pt-3">
+      <footer className="shrink-0 border-t border-[#23232A] bg-[#15151A]/80 backdrop-blur-xl px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pt-3">
         <div className="mx-auto h-5 max-w-5xl pl-3 text-[11px] text-[#76809a]">
           {typingLabel}
         </div>
-        <div className="mx-auto flex w-full max-w-5xl items-end gap-2 rounded-[24px] border border-[#343434] bg-[#151515] p-1.5 pl-4 shadow-[0_-8px_24px_rgba(0,0,0,0.16)] focus-within:border-[#5973ff]/70">
+        <div className="mx-auto flex w-full max-w-5xl items-end gap-2 rounded-[24px] border border-[#2C2C35] bg-[#111114]/90 p-1.5 pl-4 shadow-[0_-8px_24px_rgba(0,0,0,0.16)] focus-within:border-[#22d3ee]/60">
           <textarea
             ref={inputRef}
             value={inputText}
@@ -635,7 +646,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => 
             }}
             onClick={handleSend}
             aria-label="Send message"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-tr from-[#4F6EF7] to-[#6A8DFF] text-white shadow-lg shadow-blue-950/30 transition enabled:hover:brightness-110 disabled:bg-[#2A2A2A] disabled:text-[#555] disabled:shadow-none"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-tr from-[#4f46e5] to-[#7c3aed] text-white shadow-lg shadow-blue-950/30 transition enabled:hover:brightness-110 disabled:bg-[#2A2A2A] disabled:text-[#555] disabled:shadow-none"
           >
             <Send size={18} className={inputText.trim() ? 'ml-0.5' : ''} />
           </button>
@@ -644,6 +655,51 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => 
           {inputText.length}/1000
         </div>
       </footer>
+
+      {gamesOpen && <GameHub currentUser={currentUser} onClose={() => setGamesOpen(false)} />}
+
+      <AnimatePresence>
+        {confirmExit && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="absolute inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget && !exiting) setConfirmExit(false);
+            }}
+          >
+            <div role="alertdialog" aria-modal="true" aria-labelledby="exit-title" className="w-full max-w-sm rounded-3xl border border-[#2C2C35] bg-[#17171C] p-6 shadow-2xl">
+              <h2 id="exit-title" className="text-lg font-extrabold">Exit and change name?</h2>
+              <p className="mt-2 text-sm leading-relaxed text-[#A0A0AD]">
+                You will leave the room and your name “{currentUser.displayName}” will be released, so anyone can use it.
+                You can choose a new name right after.
+              </p>
+              <div className="mt-5 flex gap-2">
+                <button
+                  type="button"
+                  disabled={exiting}
+                  onClick={() => setConfirmExit(false)}
+                  className="h-11 flex-1 rounded-xl border border-[#2C2C35] text-sm font-semibold text-[#C9C9D3] hover:bg-[#1F1F26]"
+                >
+                  Stay
+                </button>
+                <button
+                  type="button"
+                  disabled={exiting}
+                  onClick={async () => {
+                    setExiting(true);
+                    await onLogout();
+                  }}
+                  className="h-11 flex-1 rounded-xl bg-gradient-to-br from-[#ec4899] to-[#f97316] text-sm font-bold text-white disabled:opacity-60"
+                >
+                  {exiting ? 'Exiting…' : 'Exit'}
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {onlineOpen && (
@@ -663,12 +719,12 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => 
               role="dialog"
               aria-modal="true"
               aria-labelledby="online-title"
-              className="max-h-[72dvh] w-full max-w-sm overflow-hidden rounded-t-3xl border border-[#303030] bg-[#191919] pb-[env(safe-area-inset-bottom)] shadow-2xl sm:rounded-3xl"
+              className="max-h-[72dvh] w-full max-w-sm overflow-hidden rounded-t-3xl border border-[#2C2C35] bg-[#17171C] pb-[env(safe-area-inset-bottom)] shadow-2xl sm:rounded-3xl"
             >
               <div className="flex items-center justify-between border-b border-[#292929] px-5 py-4">
                 <div>
                   <h2 id="online-title" className="flex items-center gap-2 font-semibold">
-                    <Users size={17} className="text-[#6A8DFF]" />
+                    <Users size={17} className="text-[#67e8f9]" />
                     Online now
                   </h2>
                   <p className="mt-0.5 text-xs text-[#666]">{presenceUsers.length} connected</p>
@@ -690,7 +746,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => 
                       <div className="truncate text-sm font-medium">
                         {user.displayName}
                         {user.sessionId === sessionIdRef.current && (
-                          <span className="ml-1.5 text-xs font-normal text-[#6A8DFF]">(you)</span>
+                          <span className="ml-1.5 text-xs font-normal text-[#67e8f9]">(you)</span>
                         )}
                       </div>
                       <div className="text-[11px] text-[#666]">Online</div>

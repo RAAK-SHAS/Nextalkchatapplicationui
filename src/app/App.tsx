@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { toast, Toaster } from 'sonner';
 import { ChatArea } from './components/nex-talk/ChatArea';
 import { LoginScreen } from './components/nex-talk/LoginScreen';
-import { chatStore, type NexTalkUser } from './utils/supabase';
+import { chatStore, isNameTakenError, type NexTalkUser } from './utils/supabase';
+import { ParticleBackground } from './components/nex-talk/ParticleBackground';
 import { uuid } from './utils/uuid';
 
 const STORAGE_KEY = 'nex-talk-user';
@@ -24,7 +25,11 @@ const loadUser = (): NexTalkUser | null => {
 };
 
 const saveUser = (user: NexTalkUser) => {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(user));
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(user));
+  } catch {
+    // Storage can be blocked (private mode); the session still works until reload.
+  }
 };
 
 export default function App() {
@@ -55,53 +60,76 @@ export default function App() {
     saveUser(currentUser);
     chatStore.ensureBackend()
       .then(() => chatStore.saveProfile(currentUser))
-      .catch(() => undefined);
+      .catch((error) => {
+        // Someone else now owns this name (e.g. it was released and re-claimed).
+        if (isNameTakenError(error)) {
+          localStorage.removeItem(STORAGE_KEY);
+          setCurrentUser(null);
+          toast.error('Your name was taken by someone else. Please pick a new one.');
+        }
+      });
   }, [currentUser]);
 
-  const handleJoin = async (displayName: string, avatar: Blob | null) => {
+  // Returns an error message to show on the login screen, or nothing on success.
+  const handleJoin = async (displayName: string, avatar: Blob | null): Promise<string | void> => {
     setIsJoining(true);
-    const id = uuid();
-    let avatarUrl = '';
-    let backendAvailable = true;
-
     try {
-      await chatStore.ensureBackend();
-    } catch {
-      backendAvailable = false;
-      toast.error('Could not reach NexTalk. Reconnecting in the background.');
-    }
-
-    if (avatar && backendAvailable) {
+      const id = uuid();
       try {
-        avatarUrl = await chatStore.uploadAvatar(id, avatar);
+        await chatStore.ensureBackend();
       } catch {
-        toast.error('Avatar upload failed. You can still chat with your initial.');
+        return 'Could not reach NexTalk, so your name cannot be checked. Try again in a moment.';
       }
-    }
 
-    const user = { id, displayName, avatarUrl };
-    setCurrentUser(user);
-    saveUser(user);
+      try {
+        const claim = await chatStore.claimName(id, displayName);
+        if (!claim.ok) return claim.message;
+      } catch {
+        return 'Could not reserve that name right now. Please try again.';
+      }
 
-    if (backendAvailable) {
+      let avatarUrl = '';
+      if (avatar) {
+        try {
+          avatarUrl = await chatStore.uploadAvatar(id, avatar);
+        } catch {
+          toast.error('Avatar upload failed. You can still chat with your initial.');
+        }
+      }
+
+      const user = { id, displayName, avatarUrl };
+      setCurrentUser(user);
+      saveUser(user);
       await chatStore.saveProfile(user).catch(() => undefined);
+    } finally {
+      setIsJoining(false);
     }
-    setIsJoining(false);
   };
 
-  const handleLogout = () => {
+  // Explicit exit: give the name back so this person (or anyone) can pick a new one.
+  const handleLogout = async () => {
+    const user = currentUser;
     localStorage.removeItem(STORAGE_KEY);
+    if (user) {
+      await Promise.race([
+        chatStore.releaseName(user.id).catch(() => undefined),
+        new Promise((resolve) => window.setTimeout(resolve, 2000)),
+      ]);
+    }
     setCurrentUser(null);
   };
 
   return (
-    <div className="h-[var(--app-height,100dvh)] w-full overflow-hidden bg-[#121212] font-sans text-white">
+    <div className="nt-root relative h-[var(--app-height,100dvh)] w-full overflow-hidden bg-[#111114] text-white">
+      <ParticleBackground intensity={currentUser ? 0.55 : 1} />
       <Toaster position="top-center" theme="dark" richColors />
-      {currentUser ? (
-        <ChatArea currentUser={currentUser} onLogout={handleLogout} />
-      ) : (
-        <LoginScreen onJoin={handleJoin} isJoining={isJoining} />
-      )}
+      <div className="relative z-10 h-full w-full">
+        {currentUser ? (
+          <ChatArea currentUser={currentUser} onLogout={handleLogout} />
+        ) : (
+          <LoginScreen onJoin={handleJoin} isJoining={isJoining} />
+        )}
+      </div>
     </div>
   );
 }

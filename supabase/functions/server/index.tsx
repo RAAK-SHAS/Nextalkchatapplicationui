@@ -84,6 +84,13 @@ api.get("/setup", async (c) => {
 
       do $$
       begin
+        create unique index if not exists profiles_display_name_lower_key
+          on public.profiles (lower(display_name));
+      exception when unique_violation then null;
+      end $$;
+
+      do $$
+      begin
         alter publication supabase_realtime add table public.messages;
       exception when duplicate_object then null;
       end $$;

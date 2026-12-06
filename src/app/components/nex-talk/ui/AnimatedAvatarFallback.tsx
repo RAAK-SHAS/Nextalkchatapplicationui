@@ -40,7 +40,7 @@ export const AnimatedAvatarFallback: React.FC<AnimatedAvatarFallbackProps> = ({
     <div className={cn("relative overflow-hidden rounded-full flex items-center justify-center w-full h-full bg-[#111]", className)}>
       {/* Spinning Gradient Background */}
       <div 
-        className="absolute inset-[-50%] w-[200%] h-[200%] animate-spin bg-[conic-gradient(red,yellow,lime,cyan,red)]" 
+        className="absolute inset-[-50%] w-[200%] h-[200%] animate-spin bg-[conic-gradient(#22d3ee,#6366f1,#ec4899,#f97316,#eab308,#22c55e,#22d3ee)]" 
         style={{ animationDuration: '1.5s' }}
       />
       

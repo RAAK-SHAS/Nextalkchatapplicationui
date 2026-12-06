@@ -2,9 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { Camera, LoaderCircle, User, X } from 'lucide-react';
 import { Avatar } from './ui/Avatar';
+import { Logo } from './Logo';
 
 interface LoginScreenProps {
-  onJoin: (displayName: string, avatar: Blob | null) => Promise<void>;
+  onJoin: (displayName: string, avatar: Blob | null) => Promise<string | void>;
   isJoining: boolean;
 }
 
@@ -76,10 +77,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onJoin, isJoining }) =
   };
 
   const validateName = () => {
-    const trimmed = displayName.trim();
+    const trimmed = displayName.trim().replace(/\s+/g, ' ');
     const length = [...trimmed].length;
     if (length < 2 || length > 24) {
       setError('Name must be between 2 and 24 characters.');
+      return null;
+    }
+    if (trimmed.startsWith('~')) {
+      setError('Names cannot start with “~”.');
       return null;
     }
     return trimmed;
@@ -88,7 +93,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onJoin, isJoining }) =
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     const name = validateName();
-    if (name && !isJoining) await onJoin(name, avatar);
+    if (name && !isJoining) {
+      const problem = await onJoin(name, avatar);
+      if (problem) setError(problem);
+    }
   };
 
   const removeAvatar = () => {
@@ -98,18 +106,35 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onJoin, isJoining }) =
   };
 
   return (
-    <main className="relative flex h-full items-center justify-center overflow-hidden bg-[#111] px-4 py-3">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_-20%,rgba(79,110,247,0.18),transparent_48%),linear-gradient(145deg,#151515,#0d0d0d)]" />
+    <main className="relative flex h-full items-center justify-center overflow-y-auto px-4 py-3 lg:justify-between lg:px-0">
+      <section className="hidden flex-1 flex-col justify-between gap-12 p-16 lg:flex xl:p-20">
+        <Logo size="lg" tagline />
+        <div className="max-w-xl">
+          <h1 className="text-[clamp(2.5rem,5vw,4rem)] font-extrabold leading-[1.04] tracking-[-0.035em]">
+            One room.<br /><span className="nt-talk">Everyone anonymous.</span>
+          </h1>
+          <p className="mt-6 max-w-md text-lg leading-relaxed text-[#A0A0AD]">
+            Pick a name, drop in, and talk with whoever is online right now. No accounts, no trail.
+          </p>
+        </div>
+        <ul className="flex flex-wrap gap-3 text-sm font-medium text-[#C9C9D3]">
+          {['Messages vanish in 24h', 'Unique names', 'Mini games', 'Profile stays on your device'].map((t) => (
+            <li key={t} className="rounded-full border border-[#2C2C35] px-4 py-2">{t}</li>
+          ))}
+        </ul>
+      </section>
       <motion.form
         initial={{ opacity: 0, y: 16, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.35 }}
         onSubmit={handleSubmit}
-        className="relative z-10 w-full max-w-sm rounded-[28px] border border-white/[0.08] bg-[#171717]/90 p-5 shadow-[0_24px_80px_rgba(0,0,0,0.55)] backdrop-blur-xl sm:p-7"
+        className="relative z-10 my-auto w-full max-w-sm rounded-[28px] border border-[#2C2C35] bg-[#17171C]/90 p-5 shadow-[0_24px_80px_rgba(0,0,0,0.55)] backdrop-blur-xl sm:p-7 lg:mx-[6vw]"
       >
+        <div className="mb-4 flex justify-center lg:hidden"><Logo size="sm" /></div>
         <div className="mb-4 text-center sm:mb-6">
-          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Welcome to NexTalk</h1>
-          <p className="mt-1 text-xs text-[#888] sm:text-sm">One room. Everyone anonymous.</p>
+          <h2 className="text-xl font-extrabold tracking-tight sm:text-2xl lg:hidden">Welcome to NexTalk</h2>
+          <h2 className="hidden text-2xl font-extrabold tracking-tight lg:block">Join the room</h2>
+          <p className="mt-1 text-xs text-[#A0A0AD] sm:text-sm lg:hidden">One room. Everyone anonymous.</p>
         </div>
 
         <div className="mb-4 flex flex-col items-center sm:mb-6">
@@ -124,7 +149,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onJoin, isJoining }) =
                 src={avatarPreview}
                 name={displayName || 'N'}
                 size="xl"
-                className="h-[76px] w-[76px] ring-4 ring-[#242424] sm:h-24 sm:w-24"
+                className="h-[76px] w-[76px] rounded-full ring-4 ring-[#242424] sm:h-24 sm:w-24 [&>div:first-child]:h-full [&>div:first-child]:w-full"
               />
               <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/45 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
                 <Camera size={22} />
@@ -144,7 +169,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onJoin, isJoining }) =
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
-            className="mt-2 text-xs font-medium text-[#8095ff] hover:text-[#a5b3ff]"
+            className="mt-2 text-xs font-medium text-[#67e8f9] hover:text-[#a5f3fc]"
           >
             {avatar ? 'Change photo' : 'Add photo (optional)'}
           </button>
@@ -160,8 +185,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onJoin, isJoining }) =
         <label htmlFor="display-name" className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#888]">
           Display name
         </label>
-        <div className="flex h-12 items-center gap-3 rounded-xl border border-[#333] bg-[#111] px-3 transition-colors focus-within:border-[#5c75ff]">
-          <User size={17} className="shrink-0 text-[#6A8DFF]" />
+        <div className="flex h-12 items-center gap-3 rounded-xl border border-[#2C2C35] bg-[#111114] px-3 transition-colors focus-within:border-[#22d3ee]">
+          <User size={17} className="shrink-0 text-[#67e8f9]" />
           <input
             id="display-name"
             value={displayName}
@@ -184,14 +209,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onJoin, isJoining }) =
         <button
           type="submit"
           disabled={isJoining || [...displayName.trim()].length < 2 || [...displayName.trim()].length > 24}
-          className="mt-2 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#4F6EF7] to-[#6A8DFF] text-sm font-semibold text-white shadow-lg shadow-blue-950/30 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+          className="mt-2 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#4f46e5] to-[#7c3aed] text-sm font-bold text-white shadow-lg shadow-indigo-950/40 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
         >
           {isJoining && <LoaderCircle size={17} className="animate-spin" />}
           {isJoining ? 'Joining…' : 'Join chat'}
         </button>
 
         <p className="mt-3 text-center text-[10px] leading-relaxed text-[#555]">
-          Your profile is stored on this device.
+          Your name is unique and saved on this device. Tap exit in the chat to pick a new one.
         </p>
       </motion.form>
     </main>

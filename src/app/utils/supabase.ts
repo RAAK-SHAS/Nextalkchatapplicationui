@@ -37,6 +37,17 @@ export interface DatabaseMessage {
 
 export const cutoffIso = () => new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
+// A name that nobody has used for this long is considered abandoned (cleared
+// browser data, lost phone) and can be claimed by someone else.
+const NAME_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
+
+export type NameClaim = { ok: true } | { ok: false; message: string };
+const NAME_TAKEN: NameClaim = { ok: false, message: 'That name is already taken. Try another one.' };
+
+export const isNameTakenError = (error: unknown) =>
+  (error as { code?: string } | null)?.code === '23505';
+
 export const chatStore = {
   ensureBackend() {
     if (backendReady) return backendReady;
@@ -112,6 +123,47 @@ export const chatStore = {
       .single();
     if (error) throw error;
     return data as DatabaseMessage;
+  },
+
+  /** Reserve a unique (case-insensitive) display name for this profile id. */
+  async claimName(id: string, name: string): Promise<NameClaim> {
+    await this.ensureBackend();
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('id,last_seen')
+      .ilike('display_name', escapeLike(name))
+      .limit(10);
+    if (error) throw error;
+
+    const others = (data || []).filter((row) => row.id !== id);
+    const live = others.filter(
+      (row) => Date.now() - new Date(row.last_seen).getTime() < NAME_TTL_MS,
+    );
+    if (live.length) return NAME_TAKEN;
+
+    // Free names held by abandoned profiles before taking them over.
+    await Promise.all(others.map((row) => this.releaseName(row.id).catch(() => undefined)));
+
+    const { error: saveError } = await supabase.from('profiles').upsert({
+      id,
+      display_name: name,
+      avatar_url: null,
+      last_seen: new Date().toISOString(),
+    });
+    if (saveError) {
+      if (isNameTakenError(saveError)) return NAME_TAKEN;
+      throw saveError;
+    }
+    return { ok: true };
+  },
+
+  /** Give the name back (used when someone taps exit) so others can use it. */
+  async releaseName(id: string) {
+    const { error } = await supabase
+      .from('profiles')
+      .update({ display_name: `~${id.replace(/-/g, '').slice(0, 12)}`, avatar_url: null })
+      .eq('id', id);
+    if (error) throw error;
   },
 
   async archiveExpired() {
