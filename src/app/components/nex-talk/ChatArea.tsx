@@ -20,6 +20,7 @@ import {
   type DatabaseMessage,
   type NexTalkUser,
 } from '../../utils/supabase';
+import { uuid } from '../../utils/uuid';
 
 interface UiMessage extends DatabaseMessage {
   delivery?: 'sending' | 'sent' | 'failed';
@@ -38,6 +39,20 @@ interface ChatAreaProps {
   onLogout: () => void;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const isDatabaseMessage = (value: unknown): value is DatabaseMessage => {
+  const m = value as Partial<DatabaseMessage> | null;
+  return Boolean(
+    m &&
+      typeof m.id === 'string' &&
+      typeof m.user_id === 'string' &&
+      typeof m.display_name === 'string' &&
+      typeof m.content === 'string' &&
+      typeof m.created_at === 'string',
+  );
+};
+
 const mergeMessages = (current: UiMessage[], incoming: UiMessage[]) => {
   const byId = new Map(current.map((message) => [message.id, message]));
   incoming.forEach((message) => {
@@ -50,7 +65,7 @@ const mergeMessages = (current: UiMessage[], incoming: UiMessage[]) => {
   });
 
   return [...byId.values()]
-    .filter((message) => !message.archived && message.created_at > cutoffIso())
+    .filter((message) => !message.archived && new Date(message.created_at).getTime() > Date.now() - DAY_MS)
     .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
 };
 
@@ -77,7 +92,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => 
   const [newMessageCount, setNewMessageCount] = useState(0);
   const [historyLoading, setHistoryLoading] = useState(true);
 
-  const sessionIdRef = useRef(crypto.randomUUID());
+  const sessionIdRef = useRef(uuid());
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -87,6 +102,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => 
   const typingTimersRef = useRef<Map<string, number>>(new Map());
   const sendTimesRef = useRef<number[]>([]);
   const previousMessageCountRef = useRef(0);
+  const messagesRef = useRef<UiMessage[]>([]);
+  messagesRef.current = messages;
 
   const addRealtimeMessage = (message: DatabaseMessage) => {
     setMessages((current) => mergeMessages(current, [{ ...message, delivery: 'sent' }]));
@@ -154,6 +171,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => 
         }, (payload) => {
           addRealtimeMessage(payload.new as DatabaseMessage);
         })
+        .on('broadcast', { event: 'message' }, ({ payload }) => {
+          if (isDatabaseMessage(payload)) addRealtimeMessage(payload);
+        })
         .on('presence', { event: 'sync' }, () => {
           const state = channel.presenceState<PresenceUser>();
           const users = Object.values(state)
@@ -208,9 +228,12 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => 
         });
     };
 
-    connect();
+    // Deferred so React StrictMode's mount/unmount/mount does not subscribe to the
+    // same topic twice (the second subscribe gets closed by the first one's leave).
+    const startTimer = window.setTimeout(connect, 0);
     return () => {
       disposed = true;
+      window.clearTimeout(startTimer);
       if (retryTimer) window.clearTimeout(retryTimer);
       typingTimersRef.current.forEach((timer) => window.clearTimeout(timer));
       const channel = channelRef.current;
@@ -221,6 +244,55 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => 
       }
     };
   }, [currentUser.id, currentUser.displayName, currentUser.avatarUrl]);
+
+  // Safety net: if the realtime feed drops or is not enabled, still pick up new
+  // messages. Also catches up right after a reconnect or when the tab returns.
+  useEffect(() => {
+    let stopped = false;
+
+    const sync = async () => {
+      if (stopped || document.hidden) return;
+      try {
+        const history = await chatStore.loadMessages();
+        if (stopped) return;
+        const known = new Set(messagesRef.current.map((message) => message.id));
+        const fresh = history.filter(
+          (message) => !known.has(message.id) && message.user_id !== currentUser.id,
+        );
+        if (fresh.length && !atBottomRef.current) {
+          setNewMessageCount((count) => count + fresh.length);
+        }
+        setMessages((current) => {
+          const next = mergeMessages(current, history.map((message) => ({
+            ...message,
+            delivery: 'sent' as const,
+          })));
+          const unchanged =
+            next.length === current.length &&
+            next.every((message, index) =>
+              message.id === current[index].id && message.delivery === current[index].delivery);
+          return unchanged ? current : next;
+        });
+      } catch {
+        // Offline or backend unavailable: the next tick retries.
+      }
+    };
+
+    const onWake = () => { if (!document.hidden) void sync(); };
+    const interval = window.setInterval(sync, connected ? 10_000 : 4_000);
+    document.addEventListener('visibilitychange', onWake);
+    window.addEventListener('online', onWake);
+    window.addEventListener('focus', onWake);
+    if (connected) void sync();
+
+    return () => {
+      stopped = true;
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onWake);
+      window.removeEventListener('online', onWake);
+      window.removeEventListener('focus', onWake);
+    };
+  }, [connected, currentUser.id]);
 
   useEffect(() => {
     const archive = () => {
@@ -290,6 +362,12 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => 
         current.filter((item) => item.id !== message.id),
         [{ ...saved, delivery: 'sent' }],
       ));
+      // Second delivery route besides the database change feed.
+      Promise.resolve(channelRef.current?.send({
+        type: 'broadcast',
+        event: 'message',
+        payload: saved,
+      })).catch(() => undefined);
     } catch {
       setMessages((current) => current.map((item) =>
         item.id === message.id ? { ...item, delivery: 'failed' } : item
@@ -311,7 +389,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => 
     sendTimesRef.current.push(now);
 
     const message: UiMessage = {
-      id: crypto.randomUUID(),
+      id: uuid(),
       user_id: currentUser.id,
       display_name: currentUser.displayName,
       avatar_url: currentUser.avatarUrl || null,

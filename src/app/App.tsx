@@ -3,6 +3,7 @@ import { toast, Toaster } from 'sonner';
 import { ChatArea } from './components/nex-talk/ChatArea';
 import { LoginScreen } from './components/nex-talk/LoginScreen';
 import { chatStore, type NexTalkUser } from './utils/supabase';
+import { uuid } from './utils/uuid';
 
 const STORAGE_KEY = 'nex-talk-user';
 
@@ -59,7 +60,7 @@ export default function App() {
 
   const handleJoin = async (displayName: string, avatar: Blob | null) => {
     setIsJoining(true);
-    const id = crypto.randomUUID();
+    const id = uuid();
     let avatarUrl = '';
     let backendAvailable = true;
 
