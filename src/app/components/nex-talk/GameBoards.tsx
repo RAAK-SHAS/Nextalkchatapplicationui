@@ -41,7 +41,7 @@ const TicTacToe: React.FC<BoardProps> = ({ g, mySeat, act }) => {
 const ConnectFour: React.FC<BoardProps> = ({ g, mySeat, act }) => {
   const s = g as C4State;
   return (
-    <div className="flex gap-1.5 rounded-2xl bg-[#1B1B33] p-2 sm:gap-2 sm:p-3">
+    <div className="flex w-full max-w-md gap-1.5 rounded-2xl bg-[#1B1B33] p-2 sm:gap-2 sm:p-3">
       {Array.from({ length: C4_COLS }, (_, c) => {
         const full = s.board[c] !== null;
         return (
@@ -51,7 +51,7 @@ const ConnectFour: React.FC<BoardProps> = ({ g, mySeat, act }) => {
             aria-label={`Drop in column ${c + 1}`}
             disabled={s.done || full || s.turn !== mySeat}
             onClick={() => act({ c })}
-            className="flex flex-col gap-1.5 rounded-xl p-0.5 transition enabled:hover:bg-white/10 sm:gap-2"
+            className="flex min-w-0 flex-1 flex-col gap-1.5 rounded-xl p-0.5 transition enabled:hover:bg-white/10 sm:gap-2"
           >
             {Array.from({ length: C4_ROWS }, (_, r) => {
               const idx = r * C4_COLS + c;
@@ -60,7 +60,7 @@ const ConnectFour: React.FC<BoardProps> = ({ g, mySeat, act }) => {
                 <span
                   key={r}
                   style={{ background: cell === null ? '#111114' : color(cell) }}
-                  className={`block h-9 w-9 rounded-full sm:h-11 sm:w-11 ${s.line.includes(idx) ? 'ring-4 ring-white' : ''}`}
+                  className={`block aspect-square w-full rounded-full ${s.line.includes(idx) ? 'ring-4 ring-white' : ''}`}
                 />
               );
             })}
