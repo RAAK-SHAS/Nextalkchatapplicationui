@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { toast, Toaster } from 'sonner';
 import { ChatArea } from './components/nex-talk/ChatArea';
 import { LoginScreen } from './components/nex-talk/LoginScreen';
-import { chatStore, isNameTakenError, type NexTalkUser } from './utils/supabase';
+import { chatStore, explainBackendError, isNameTakenError, type NexTalkUser } from './utils/supabase';
 import { ParticleBackground } from './components/nex-talk/ParticleBackground';
 import { uuid } from './utils/uuid';
 
@@ -77,15 +77,17 @@ export default function App() {
       const id = uuid();
       try {
         await chatStore.ensureBackend();
-      } catch {
-        return 'Could not reach NexTalk, so your name cannot be checked. Try again in a moment.';
+      } catch (error) {
+        console.error('[NexTalk] backend check failed', error);
+        return `Could not reach NexTalk, so your name cannot be checked. ${explainBackendError(error)}`;
       }
 
       try {
         const claim = await chatStore.claimName(id, displayName);
         if (!claim.ok) return claim.message;
-      } catch {
-        return 'Could not reserve that name right now. Please try again.';
+      } catch (error) {
+        console.error('[NexTalk] name claim failed', error);
+        return `Could not reserve that name. ${explainBackendError(error)}`;
       }
 
       let avatarUrl = '';

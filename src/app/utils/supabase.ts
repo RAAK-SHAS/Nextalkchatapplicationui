@@ -45,6 +45,26 @@ const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
 export type NameClaim = { ok: true } | { ok: false; message: string };
 const NAME_TAKEN: NameClaim = { ok: false, message: 'That name is already taken. Try another one.' };
 
+/** Turn a backend failure into a message that says what to fix. */
+export const explainBackendError = (error: unknown): string => {
+  const e = error as { message?: string; code?: string } | null;
+  const msg = e?.message || String(error);
+  const code = e?.code ? ` (${e.code})` : '';
+  if (/failed to fetch|networkerror|load failed|network request failed/i.test(msg)) {
+    return 'Cannot connect to the Supabase project. It may be paused (free projects pause when idle), deleted, or blocked by the network. Check the Supabase dashboard.';
+  }
+  if (e?.code === '42501' || /permission denied|row-level security/i.test(msg)) {
+    return `The database refused access${code}. Re-run the SQL files in supabase/migrations to restore the policies.`;
+  }
+  if (/backend setup failed/i.test(msg)) {
+    return `The database tables are missing and the setup function did not run (${msg}). Run the SQL files in supabase/migrations in the Supabase SQL editor.`;
+  }
+  if (e?.code === 'PGRST301' || /jwt|invalid api key|apikey/i.test(msg)) {
+    return `Supabase rejected the API key${code}. The key in utils/supabase/info.tsx may be outdated.`;
+  }
+  return `${msg}${code}`;
+};
+
 export const isNameTakenError = (error: unknown) =>
   (error as { code?: string } | null)?.code === '23505';
 
@@ -64,7 +84,7 @@ export const chatStore = {
       });
       if (!response.ok) {
         const result = await response.json().catch(() => ({}));
-        throw new Error(result.error || 'Backend setup failed');
+        throw new Error(result.error || `Backend setup failed, HTTP ${response.status}`);
       }
 
       // PostgREST refreshes its schema cache asynchronously after DDL.
