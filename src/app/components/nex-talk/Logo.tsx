@@ -9,12 +9,9 @@ interface LogoProps {
 export const Logo: React.FC<LogoProps> = ({ size = 'sm', tagline = false }) => {
   const big = size === 'lg';
   return (
-    <div className="flex items-center gap-3" aria-label="NexTalk">
-      <div style={{ width: big ? 60 : 46, height: big ? 60 : 46 }} className="shrink-0">
-        <div
-          className="nt-mark"
-          style={{ transform: big ? undefined : 'scale(.77)', transformOrigin: 'top left' }}
-        >
+    <div className={`flex items-center ${big ? 'gap-3' : 'gap-2 sm:gap-3'}`} aria-label="NexTalk">
+      <div className={`shrink-0 ${big ? 'h-[60px] w-[60px]' : 'h-10 w-10 sm:h-[46px] sm:w-[46px]'}`}>
+        <div className={`nt-mark ${big ? '' : 'origin-top-left scale-[.67] sm:scale-[.77]'}`}>
           <div className="nt-aura" />
           <div className="nt-ring" />
           <div className="nt-core">
@@ -34,7 +31,7 @@ export const Logo: React.FC<LogoProps> = ({ size = 'sm', tagline = false }) => {
         </div>
       </div>
       <div className="flex flex-col gap-1">
-        <div className="flex items-center font-extrabold leading-none tracking-[-0.04em]" style={{ fontSize: big ? 31 : 24 }}>
+        <div className={`flex items-center font-extrabold leading-none tracking-[-0.04em] ${big ? 'text-[31px]' : 'text-[20px] sm:text-[24px]'}`}>
           <span>Nex</span>
           <span className="nt-talk">Talk</span>
           {big && (

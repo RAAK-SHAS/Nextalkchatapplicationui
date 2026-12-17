@@ -352,7 +352,7 @@ export const GameHub: React.FC<{
         role="dialog"
         aria-modal="true"
         aria-labelledby="games-title"
-        className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-[#2C2C35] bg-[#17171C] pb-[env(safe-area-inset-bottom)] shadow-2xl sm:rounded-3xl"
+        className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-[#2C2C35] bg-[#17171C] pb-[calc(env(safe-area-inset-bottom)+var(--nt-bottom-reserve,0px))] shadow-2xl sm:rounded-3xl sm:pb-0"
       >
         <div className="flex items-center justify-between border-b border-[#23232A] px-5 py-4">
           <div className="flex items-center gap-2">

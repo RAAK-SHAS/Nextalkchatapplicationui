@@ -1,3 +1,8 @@
+/* Space kept free at the bottom of the screen. Hosts such as Netlify (free plan) float a
+   "Powered by Netlify" badge in the bottom-right corner that page CSS cannot move, and it
+   would cover the send button. Set to 0 if your host shows no badge. */
+:root { --nt-bottom-reserve: 3rem; }
+
 .nt-root { font-family: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif; }
 
 .nt-mark { position: relative; width: 60px; height: 60px; flex: none; display: flex; align-items: center; justify-content: center; }

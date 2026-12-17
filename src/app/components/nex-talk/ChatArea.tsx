@@ -514,12 +514,13 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => 
             aria-label={connected ? `View ${presenceUsers.length} online users` : 'Reconnecting'}
           >
             {connected ? <span className="nt-dot" /> : <WifiOff size={13} />}
-            <span>{connected ? `${Math.max(1, presenceUsers.length)} online` : 'Reconnecting…'}</span>
+            <span>{connected ? Math.max(1, presenceUsers.length) : ''}</span>
+            <span className="hidden sm:inline">{connected ? 'online' : 'Reconnecting…'}</span>
           </button>
           <button
             type="button"
             onClick={() => setConfirmExit(true)}
-            className="rounded-full p-2.5 text-[#A0A0AD] transition hover:bg-[#23232A] hover:text-white"
+            className="rounded-full p-2 text-[#A0A0AD] transition hover:bg-[#23232A] hover:text-white sm:p-2.5"
             aria-label="Exit and choose a new name"
             title="Exit and choose a new name"
           >
@@ -652,7 +653,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => 
         )}
       </AnimatePresence>
 
-      <footer className="shrink-0 border-t border-[#23232A] bg-[#15151A]/80 backdrop-blur-xl px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pt-3">
+      <footer className="shrink-0 border-t border-[#23232A] bg-[#15151A]/80 backdrop-blur-xl px-3 pb-[calc(max(0.75rem,env(safe-area-inset-bottom))+var(--nt-bottom-reserve,0px))] pt-2 sm:px-6 sm:pt-3">
         <div className="mx-auto h-5 max-w-5xl pl-3 text-[11px] text-[#76809a]">
           {typingLabel}
         </div>
@@ -691,7 +692,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({ currentUser, onLogout }) => 
             <Send size={18} className={inputText.trim() ? 'ml-0.5' : ''} />
           </button>
         </div>
-        <div className="mx-auto mt-1 flex max-w-5xl justify-end pr-2 text-[10px] text-[#4f4f4f]">
+        <div className="mx-auto mt-1 flex max-w-5xl justify-start pl-3 text-[10px] text-[#6b6b78]">
           {inputText.length}/1000
         </div>
       </footer>
