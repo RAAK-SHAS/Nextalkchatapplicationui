@@ -38,17 +38,29 @@ export default function App() {
 
   useEffect(() => {
     const viewport = window.visualViewport;
+    // The visual viewport is what the person actually sees. When they pinch-zoom or the
+    // keyboard opens it shrinks and moves, so the app is sized and positioned to match it.
+    // That keeps the header on top and the message box on the bottom edge at any zoom.
+    let frame = 0;
+    const apply = () => {
+      frame = 0;
+      const root = document.documentElement.style;
+      root.setProperty('--app-w', `${viewport?.width ?? window.innerWidth}px`);
+      root.setProperty('--app-h', `${viewport?.height ?? window.innerHeight}px`);
+      root.setProperty('--app-x', `${viewport?.offsetLeft ?? 0}px`);
+      root.setProperty('--app-y', `${viewport?.offsetTop ?? 0}px`);
+    };
     const updateViewportHeight = () => {
-      const height = viewport?.height || window.innerHeight;
-      document.documentElement.style.setProperty('--app-height', `${Math.round(height)}px`);
+      if (!frame) frame = requestAnimationFrame(apply);
     };
 
-    updateViewportHeight();
+    apply();
     viewport?.addEventListener('resize', updateViewportHeight);
     viewport?.addEventListener('scroll', updateViewportHeight);
     window.addEventListener('resize', updateViewportHeight);
 
     return () => {
+      if (frame) cancelAnimationFrame(frame);
       viewport?.removeEventListener('resize', updateViewportHeight);
       viewport?.removeEventListener('scroll', updateViewportHeight);
       window.removeEventListener('resize', updateViewportHeight);
@@ -122,7 +134,17 @@ export default function App() {
   };
 
   return (
-    <div className="nt-root relative h-[var(--app-height,100dvh)] w-full overflow-hidden bg-[#111114] text-white">
+    <div
+      className="nt-root overflow-hidden bg-[#111114] text-white"
+      style={{
+        position: 'fixed',
+        left: 0,
+        top: 0,
+        width: 'var(--app-w, 100%)',
+        height: 'var(--app-h, 100dvh)',
+        transform: 'translate(var(--app-x, 0px), var(--app-y, 0px))',
+      }}
+    >
       <ParticleBackground intensity={currentUser ? 0.55 : 1} />
       <Toaster position="top-center" theme="dark" richColors />
       <div className="relative z-10 h-full w-full">

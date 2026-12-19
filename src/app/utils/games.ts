@@ -31,6 +31,11 @@ export interface RoomState {
   status: 'waiting' | 'playing' | 'over';
   game: GameId;
   seats: Seat[];
+  round: number; // 0 until the first game starts, +1 for every rematch
+  wins: Record<string, number>; // wins per player id across rematches
+  rematch: string[]; // player ids who accepted a rematch
+  startIn: number | null; // ms until auto start (set when the room is full)
+  forfeit: string | null; // names of players who left mid-game
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   g: any;
 }
@@ -237,6 +242,24 @@ const bingoMove = (g: BingoState, seat: number, move: { t: 'mark'; n: number } |
   }
   if (move.t === 'bingo' && hasBingoLine(g.marks[seat])) return { ...g, winner: seat, done: true };
   return null;
+};
+
+/* ---------------- Rematch & forfeit ---------------- */
+/** Two-player games swap who moves first on every rematch. */
+export const nextSeats = (game: GameId, present: Seat[]): Seat[] =>
+  game !== 'bingo' && present.length === 2 ? [present[1], present[0]] : present;
+
+/** Ends a running game when players walk away; `present` are the seat indexes still here. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const forfeitResult = (game: GameId, g: any, seatCount: number, present: number[]): any => {
+  const done = { ...g, done: true };
+  if (seatCount === 2 && present.length === 1) return { ...done, winner: present[0] };
+  if (game === 'dots') {
+    const scores = g.scores as number[];
+    const best = Math.max(...scores);
+    return { ...done, winner: scores.filter((s) => s === best).length > 1 ? -1 : scores.indexOf(best) };
+  }
+  return { ...done, winner: -1 };
 };
 
 /* ---------------- Chat invites ---------------- */
